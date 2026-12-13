@@ -1,5 +1,6 @@
 #include "platform.h"
 #include "protocol.h"
+#include "esp_rom_caps.h"
 #include "esp_rom_serial_output.h"
 #include "esp_rom_sys.h"
 #include "soc/soc.h"
@@ -21,6 +22,10 @@
 #include STUB_UART_HEADER
 
 static uint8_t serial_port;
+
+#if CONFIG_IDF_TARGET_ESP32C3
+bool platform_uses_usb_serial_jtag(void) { return serial_port == ESP_ROM_USB_SERIAL_DEVICE_NUM; }
+#endif
 
 static void copy_string(char *dest, const char *source, unsigned size) {
     for (unsigned i = 0; i < size; ++i) {

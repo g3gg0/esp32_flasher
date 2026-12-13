@@ -10,7 +10,9 @@ static uint64_t rmt_ticks;
 static unsigned ready,finished;
 static int mode(const char *s){const char *m=getenv("RMT_MODE");return m&&!strcmp(m,s);}
 uint32_t rmt_test_cpu_us(void){const char *s=getenv("RMT_CPU_US");return s?atoi(s):1;}
-uint32_t hw_rmt_cpu_hz(void){const char *s=getenv("RMT_CPU_HZ");return s?(uint32_t)strtoul(s,0,10):rmt_test_cpu_us()*1000000u;}
+static uint32_t cpu_hz(void){const char *s=getenv("RMT_CPU_HZ");return s?(uint32_t)strtoul(s,0,10):rmt_test_cpu_us()*1000000u;}
+uint32_t hw_rmt_begin_timing(bool streaming){(void)streaming;return cpu_hz();}
+void hw_rmt_end_timing(void){}
 uint32_t rmt_test_cycles(void){return time_ticks;}
 unsigned hw_rmt_count(void){return 2;}
 unsigned hw_rmt_words(void){const char *s=getenv("RMT_WORDS");return s?atoi(s):8;}
@@ -37,7 +39,7 @@ unsigned hw_rmt_events(unsigned ch){
     if(!w){finished=1;return 1;}
     const char *n=getenv("RMT_COUNT");if(n&&w!=expected(sent%(unsigned)atoi(n))){fprintf(stderr,"RMT stream mismatch at %u\n",sent);abort();}
     sent++;rmt_ticks+=(w&32767)+((w>>16)&32767);
-    time_ticks=rmt_ticks*hw_rmt_cpu_hz()/actual_hz;
+    time_ticks=rmt_ticks*cpu_hz()/actual_hz;
     read_at=(read_at+1)%hw_rmt_words();
     if(!(read_at%(hw_rmt_words()/2))){if(mode("underrun"))time_ticks+=100000*rmt_test_cpu_us();return 2;}
     return 0;

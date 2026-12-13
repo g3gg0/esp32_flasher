@@ -46,6 +46,8 @@ window, stack size, transports, SDMMC support and optional DMA alias offset)
 and a Makefile. These files are the single target registry:
 `scripts/targets.py` generates `targets.js` for browser validation; the builder
 reads the same definitions. There is no second browser-maintained RAM map.
+For the C3, `iramDramOffset` maps the IRAM reservation to its DRAM alias so
+the registry can reject code/data reservations that share physical SRAM.
 New target directories are discovered by Make and the generator automatically.
 ESP32/S2/S3 use IDF's matching compiler wrappers, including the correct CPU
 configuration and libgcc multilib. The build verifies that selection.
@@ -401,7 +403,11 @@ before output begins, so serial bandwidth cannot introduce output gaps. SEND
 prefills hardware RAM and refills alternating halves while RMT transmits.
 Long streams require at least 1 microsecond per symbol; timeout, hardware error
 or a missed refill deadline returns an error, never a successful partial count.
-This timing bound still needs validation on physical boards.
+On ESP32-C3 over native USB Serial/JTAG, the stub temporarily uses the already
+running PLL for the CPU during streaming and restores the ROM clock before
+replying. On ESP32-S3, the stub sets the refill watermark after resetting the
+TX pointer. Both were tested with 100 WS2812 LEDs at 1.25 microseconds per symbol;
+this does not validate the minimum symbol time on every target.
 
 SEND timeout includes the full sequence, repetitions and final idle pause, up
 to 30 seconds. Success values are [symbols emitted, half refills, duration us,

@@ -1,5 +1,8 @@
 /* Upload first, transmit locally: serial bandwidth never creates gaps between
  * RMT halves. A bounded encoded buffer expands to many hardware-buffer lengths. */
+#if STUB_HAS_RMT
+#include "sdkconfig.h"
+#endif
 #include "rmt.h"
 #include "rmt_port.h"
 #include "platform.h"
@@ -9,7 +12,7 @@ static uint8_t data[4096];
 static uint32_t dictionary[2],encoding,symbols,bytes,used,hz;
 static unsigned active,channel,prepared;
 static rpc_peripheral_response_t reply;
-static uint32_t word(unsigned index){
+static inline __attribute__((always_inline)) uint32_t word(unsigned index){
     if(encoding==RPC_RMTENCODINGS_BITMAP)return dictionary[(data[index/8]>>(7-index%8))&1];
     const uint8_t *p=data+index*4;return (uint32_t)p[0]|(uint32_t)p[1]<<8|(uint32_t)p[2]<<16|(uint32_t)p[3]<<24;
 }
@@ -23,9 +26,11 @@ static void send(const rpc_peripheral_command_t *q){
     for(unsigned i=0;i<symbols;i++){uint32_t w=word(i);if(!valid(w)||(symbols*repeat>=size&&ticks(w)<(hz+999999)/1000000)){fail(RPC_STATUS_BAD_ARGUMENT,RPC_PERIPHERALERRORS_BAD_SEQUENCE);return;}total_ticks+=ticks(w);}
     uint64_t duration=(total_ticks*repeat*1000000u+hz-1)/hz+idle;
     if(duration>q->timeout_us){fail(RPC_STATUS_BAD_ARGUMENT,RPC_PERIPHERALERRORS_BAD_TIMEOUT);return;}
-    uint32_t cpu_hz=hw_rmt_cpu_hz();
-    uint64_t half_ticks[2]={0,0},elapsed=0,budget=(uint64_t)q->timeout_us*cpu_hz/1000000u;
     unsigned total=symbols*repeat,position=0,index=0,refills=0,next=0,sentinel=0;
+    unsigned fixed_ticks=encoding==RPC_RMTENCODINGS_BITMAP&&ticks(dictionary[0])==ticks(dictionary[1])?ticks(dictionary[0]):0;
+    uint32_t cpu_hz=hw_rmt_begin_timing(total>=size);
+    uint32_t half_ticks[2]={0,0};
+    uint64_t elapsed=0,budget=(uint64_t)q->timeout_us*cpu_hz/1000000u;
     hw_rmt_prepare(channel);
     for(unsigned i=0;i<size;i++){
         uint32_t w=0;if(position<total){w=word(index);if(++index==symbols)index=0;position++;half_ticks[i/half]+=ticks(w);}else sentinel=1;
@@ -45,11 +50,25 @@ static void send(const rpc_peripheral_command_t *q){
                  * RMT tick (e.g. 53 MHz CPU / 20 MHz RMT), or rounding drift. */
                 uint64_t deadline=boundary*cpu_hz;
                 if(elapsed*hz>=deadline){fail(RPC_STATUS_IO_ERROR,RPC_PERIPHERALERRORS_UNDERRUN);break;}
+                unsigned offset=next*half, count=total-position;
+                if(count>half)count=half;
                 half_ticks[next]=0;
-                for(unsigned i=0;i<half;i++){
-                    uint32_t w=0;if(position<total){w=word(index);if(++index==symbols)index=0;position++;half_ticks[next]+=ticks(w);}else sentinel=1;
-                    hw_rmt_write(channel,next*half+i,w);
+                if(fixed_ticks){
+                    for(unsigned i=0;i<count;i++){
+                        hw_rmt_write(channel,offset+i,word(index));
+                        if(++index==symbols)index=0;
+                    }
+                    half_ticks[next]=count*fixed_ticks;
+                }else{
+                    for(unsigned i=0;i<count;i++){
+                        uint32_t w=word(index);
+                        if(++index==symbols)index=0;
+                        hw_rmt_write(channel,offset+i,w);
+                        half_ticks[next]+=ticks(w);
+                    }
                 }
+                position+=count;
+                if(count<half){hw_rmt_write(channel,offset+count,0);sentinel=1;}
                 now=platform_cycles();elapsed+=(uint32_t)(now-previous);previous=now;
                 if(elapsed*hz>=deadline){fail(RPC_STATUS_IO_ERROR,RPC_PERIPHERALERRORS_UNDERRUN);break;}
                 threshold=boundary;next^=1;refills++;
@@ -57,6 +76,7 @@ static void send(const rpc_peripheral_command_t *q){
         }
     }
     hw_rmt_stop(channel);
+    hw_rmt_end_timing();
     if(!reply.status&&idle)platform_delay(idle);
     reply.values[0]=reply.status?0:total;reply.values[1]=refills;reply.values[2]=(uint32_t)duration;reply.values[3]=used;
 }

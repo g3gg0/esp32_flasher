@@ -36,6 +36,13 @@ class RMTTest(unittest.TestCase):
         data=bytes([0x55]);n=8
         r=self.exchange(self.upload(data,n,1,dictionary,3),{'RMT_BITS':data.hex(),'RMT_EXPECT':''.join(f'{w:08x}' for w in dictionary),'RMT_COUNT':'8','RMT_TOTAL':'24'})[-1]
         self.assertEqual(struct.unpack_from('<I',r,24)[0],24)
+    def test_equal_period_bitmap_repeats_across_byte_and_refill_boundaries(self):
+        n=49;data=bytes.fromhex('aa5518f00f8100');dictionary=[0x00128007,0x000b800e]
+        commands=self.upload(data,n,1,dictionary,repeat=49)
+        commands[0]=request('RMT',1,args=[20000000,0])
+        r=self.exchange(commands,{'RMT_WORDS':'48','RMT_BITS':data.hex(),'RMT_EXPECT':''.join(f'{w:08x}' for w in dictionary),'RMT_COUNT':str(n),'RMT_TOTAL':str(n*49)})[-1]
+        self.assertEqual(struct.unpack_from('<I',r,8)[0],0)
+        self.assertEqual(struct.unpack_from('<I',r,24)[0],n*49)
     def test_invalid_offset_capacity_and_unfinished_upload_are_rejected(self):
         r=self.exchange([request('RMT',1,args=[1000000]),request('RMT',16,args=[0,1025,4100]),request('RMT',16,args=[0,2,8]),request('RMT',17,args=[1],data=b'1234'),request('RMT',18,args=[1,0])])
         for x in r[1:2]+r[3:]:self.assertNotEqual(struct.unpack_from('<I',x,8)[0],0)

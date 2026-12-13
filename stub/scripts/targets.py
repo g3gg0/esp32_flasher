@@ -18,8 +18,12 @@ def load_targets():
         if config['dataBudget'] < config['stack'] + 1024:
             raise ValueError(f'Insufficient RAM: {path}')
         text,data=int(config['text'],0),int(config['data'],0)
-        if text < data+config['dataBudget'] and data < text+config['textBudget']:
-            raise ValueError(f'Overlapping code/data reservations: {path}')
+        text_starts = [text]
+        if 'iramDramOffset' in config:
+            text_starts.append(text - int(config['iramDramOffset'], 0))
+        for start in text_starts:
+            if start < data+config['dataBudget'] and data < start+config['textBudget']:
+                raise ValueError(f'Overlapping code/data reservations: {path}')
         targets[path.parent.name] = config
     return targets
 

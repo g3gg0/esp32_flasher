@@ -30,7 +30,7 @@
   "esp32c3": {
     "textStart": 1077411840,
     "textBudget": 24576,
-    "dataStart": 1070088192,
+    "dataStart": 1070096384,
     "dataBudget": 16384,
     "stackBytes": 2048,
     "cpu": "riscv32",
