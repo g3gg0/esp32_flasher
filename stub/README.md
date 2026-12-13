@@ -384,7 +384,8 @@ One TX channel can be owned at a time. GPIO leasing/routing/restoration uses
 the existing shared peripheral host. INFO returns TX matrix signal, TX channel
 count, hardware memory words, upload capacity (4096), source Hz and encoding
 mask (RAW bit 0, BITMAP bit 1). CONFIGURE takes [requested Hz, idle level]; the
-response reports actual Hz. Only integer CPU/RMT clock ratios are selected.
+response reports actual Hz. The ESP32-C5 reads its 40 or 48 MHz crystal
+frequency from hardware before choosing the RMT divider.
 
 All operations use `peripheral_command` / `peripheral_response` with RMTC/RMTR:
 

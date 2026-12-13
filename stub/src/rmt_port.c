@@ -17,6 +17,8 @@ static unsigned requested_hz,idle_level;
 static uint32_t source_hz(void){
 #if CONFIG_IDF_TARGET_ESP32 || CONFIG_IDF_TARGET_ESP32S2
     uint32_t hz=clk_ll_apb_load_freq_hz();return hz>=1000000&&hz<=80000000?hz:80000000;
+#elif CONFIG_IDF_TARGET_ESP32C5
+    return clk_ll_xtal_load_freq_mhz()*1000000u;
 #elif CONFIG_IDF_TARGET_ESP32H2
     return 32000000;
 #else
