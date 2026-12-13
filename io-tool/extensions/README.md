@@ -38,3 +38,9 @@ Beim Stoppen/Entladen werden Blöcke entfernt und belegte GPIOs wieder auf Einga
 ## Beispiele
 
 `gpio-blink.js`, `i2c-analyzer.js` (Scan, Registermap), `lattice-machxo2.js` (MachXO2 wahlweise per I²C oder Slave-SPI; Config-Flash programmieren, SRAM-Laden nur I²C und experimentell), `ws2812.js` (WS2812/SK6812 3ch/4ch über RMT). Beispiele werden per HTTP geladen (nicht über `file://`).
+
+### WS2812 / SK6812
+
+Ein Klick öffnet den Editor. Ohne RMT ist die Farbvorschau lokal. Mit RMT aktiviert die GPIO-Auswahl den gemeinsamen TX-Kanal mit 20 MHz und Ruhepegel LOW. Beim Wechsel wird der alte GPIO freigegeben. Eine laufende Animation wechselt mit dem nächsten Bild, ein statisches Bild lässt sich mit „Senden“ erneut ausgeben. Der bisherige Streifen behält seine letzte Farbe. Bei Bedarf vorher „Alle aus“ senden. Der Ausgang bleibt nach dem Stoppen im RMT-Block verfügbar und lässt sich dort freigeben.
+
+Bei optionalen Schnittstellen blendet `runtime: true` die statische Auswahl aus, wenn die Extension diese selbst anbietet. Mit `preview: true` kann eine Extension auch ohne Controller starten. Dann ist `api.controller` null. `api.rmtOutput.pins()` liefert freie Ausgänge und den aktiven RMT-Pin, `current()` den aktuellen Host. `await api.run(() => api.rmtOutput.select(pin))` richtet den Ausgang ein. `api.ui.gpioOption(id)` erzeugt eine Option mit Board-Hinweisen. `api.ui.onRefresh(fn)` registriert eine Funktion zum Abgleich mit dem Peripherie-Block.

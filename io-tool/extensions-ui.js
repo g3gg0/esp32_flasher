@@ -3,10 +3,10 @@
     const $ = id => document.getElementById(id);
     const KIND_NAMES = { i2c: 'I²C', spi: 'SPI', rmt: 'RMT', pwm: 'PWM' };
     const EXAMPLES = [
-        { file: 'extensions/i2c-analyzer.js', name: 'I²C Analyzer · Scan, Geräteerkennung, Registermap' },
-        { file: 'extensions/lattice-machxo2.js', name: 'Lattice MachXO2 · Prüfen & SRAM-Programmierung' },
-        { file: 'extensions/ws2812.js', name: 'WS2812 / SK6812 · LED-Streifen mit Farbrad (RMT)' },
-        { file: 'extensions/gpio-blink.js', name: 'GPIO Blink · Minimalbeispiel mit eigenem UI-Block' }
+        { file: 'extensions/ws2812.js', name: 'WS2812 / SK6812', detail: 'RMT · RGB / RGBW' },
+        { file: 'extensions/i2c-analyzer.js', name: 'I²C Analyzer', detail: 'Scan · Registermap' },
+        { file: 'extensions/lattice-machxo2.js', name: 'Lattice MachXO2', detail: 'I²C / SPI · FPGA' },
+        { file: 'extensions/gpio-blink.js', name: 'GPIO Blink', detail: 'GPIO · LED' }
     ];
     const el = (tag, attributes = {}, ...children) => {
         const node = document.createElement(tag);
@@ -41,7 +41,8 @@
             field(label, { value = '', type = 'text', options = null, width = '', placeholder = '', title = '' } = {}) {
                 const input = options ? el('select') : el('input', { type, spellcheck: 'false', placeholder });
                 if (options) for (const option of options) input.add(Array.isArray(option) ? new Option(option[1], option[0]) : new Option(String(option), String(option)));
-                if (type === 'checkbox') input.checked = !!value; else input.value = String(value);
+                if (type === 'checkbox') input.checked = !!value;
+                else if (!options || value !== '') input.value = String(value);
                 if (width) input.style.width = width;
                 node.append(el('label', { title }, `${label} `, input));
                 return { input, get value() { return type === 'checkbox' ? input.checked : input.value; }, set value(next) { if (type === 'checkbox') input.checked = !!next; else input.value = String(next); } };
@@ -90,19 +91,32 @@
             changed: () => refresh(),
             ui: { block: (entry, title, options, api) => createBlock(entry, title, options, api) }
         });
-        const list = $('extension-list'), select = $('extension-example'), note = $('extension-note');
-        for (const example of EXAMPLES) select.add(new Option(example.name, example.file));
+        const list = $('extension-list'), note = $('extension-note');
+        for (const example of EXAMPLES) {
+            const button = el('button', { 'data-file': example.file },
+                el('strong', { text: example.name }), el('small', { text: example.detail }));
+            button.addEventListener('click', () => guarded(async () => {
+                button.disabled = true;
+                try {
+                    const entry = manager.list.find(item => item.origin === example.file) || await loadExample(example.file);
+                    if (!manager.missing(entry) && (entry.def.preview || (!ctx.blocked() && !entry.def.gpios.length))) await manager.start(entry.id);
+                    const node = cards.get(entry.id).node;
+                    list.prepend(node);
+                    node.scrollIntoView({ block: 'nearest' });
+                } finally { button.disabled = false; }
+            }));
+            $('extension-examples').append(button);
+        }
 
         function setNote(message, kind = '') { note.textContent = message; note.className = `sd-note ${kind}`.trim(); }
         async function guarded(task) {
             try { await task(); setNote(''); } catch (error) { setNote(error.message || String(error), 'error'); ctx.log('Extension:', error.message || String(error)); }
         }
-        async function loadExample() {
-            const file = select.value;
+        async function loadExample(file) {
             let response;
-            try { response = await fetch(file); } catch { throw new Error('Beispiele lassen sich nur über einen HTTP-Server laden (nicht per file://).'); }
+            try { response = await fetch(file, { cache: 'no-cache' }); } catch { throw new Error('Beispiele lassen sich nur über einen HTTP-Server laden (nicht per file://).'); }
             if (!response.ok) throw new Error(`${file}: HTTP ${response.status}`);
-            await manager.loadSource(await response.text(), file);
+            return manager.loadSource(await response.text(), file);
         }
         async function loadFiles(files) {
             for (const file of files) {
@@ -110,7 +124,6 @@
                 await manager.loadSource(await file.text(), file.name);
             }
         }
-        $('extension-load-example').addEventListener('click', () => guarded(loadExample));
         $('extension-file').addEventListener('change', event => { const files = [...event.target.files]; event.target.value = ''; guarded(() => loadFiles(files)); });
 
         function card(entry) {
@@ -135,12 +148,29 @@
         function renderConfig(entry, parts) {
             const interfaces = entry.def.interfaces.map(decl => ({ decl, options: manager.availableInterfaces(decl), chosen: manager.selectedInterface(entry, decl)?.kind || '' }));
             const gpios = entry.def.gpios.map(decl => ({ decl, options: manager.freeGpios(entry, decl), chosen: entry.gpioChoice[decl.id] ?? '' }));
-            const locked = entry.state === 'active' || entry.state === 'starting' || ctx.blocked();
+            const locked = entry.state === 'active' || entry.state === 'starting' || ctx.busy();
             const signature = JSON.stringify([interfaces.map(item => [item.options.map(o => o.label), item.chosen]), gpios.map(item => [item.options, item.chosen]), locked, ctx.chip().id]);
             if (signature === parts.signature) return;
             parts.signature = signature;
             const nodes = [];
             for (const { decl, options, chosen } of interfaces) {
+                if (decl.runtime) continue;
+                if (!options.length && !locked) {
+                    const before = nodes.length;
+                    for (const kind of decl.kinds) {
+                        const selector = '[data-peripheral="' + kind + '"]';
+                        if (!document.querySelector(selector)) continue;
+                        const link = el('button', { text: KIND_NAMES[kind] + ' ↗' });
+                        link.addEventListener('click', () => {
+                            const target = document.querySelector(selector);
+                            if (!target) return;
+                            if (!target.classList.contains('active')) target.click();
+                            $('peripherals').scrollIntoView({ block: 'start' });
+                        });
+                        nodes.push(link);
+                    }
+                    if (nodes.length > before) continue;
+                }
                 const input = el('select', { 'aria-label': decl.label, disabled: locked });
                 // A single candidate is selected implicitly; the choice is only shown when there is something to choose.
                 if (!options.length) input.add(new Option('Nicht aktiv', ''));
@@ -163,18 +193,25 @@
         function refresh() {
             const present = new Set(manager.list.map(entry => entry.id));
             for (const [id, parts] of cards) if (!present.has(id)) { parts.node.remove(); cards.delete(id); }
-            $('extension-empty').hidden = !!present.size;
+            for (const button of $('extension-examples').children) {
+                button.classList.toggle('loaded', manager.list.some(entry => entry.origin === button.dataset.file));
+            }
             for (const entry of manager.list) {
                 const parts = card(entry), active = entry.state === 'active', starting = entry.state === 'starting';
                 parts.title.textContent = `${entry.def.name}${entry.def.version ? ' · ' + entry.def.version : ''}`;
-                parts.description.textContent = [entry.def.description, entry.origin].filter(Boolean).join(' · ');
+                const blocked = entry.def.preview ? ctx.busy() : ctx.blocked();
+                parts.description.textContent = entry.def.description;
+                parts.description.hidden = active;
+                parts.title.title = entry.origin;
                 parts.badge.textContent = active ? 'AKTIV' : starting ? 'STARTET …' : entry.state === 'error' ? 'FEHLER' : 'GELADEN';
-                const problem = active || starting ? '' : entry.error || manager.missing(entry);
+                const problem = active || starting ? '' : entry.error || manager.missing(entry) ||
+                    (blocked && !ctx.busy() ? 'Beschleunigten Stub laden.' : '');
                 parts.problem.textContent = problem; parts.problem.className = `sd-note ${entry.error ? 'error' : ''}`.trim(); parts.problem.hidden = !problem;
-                parts.start.hidden = active || starting; parts.start.disabled = !!manager.missing(entry) || ctx.blocked();
-                parts.stop.hidden = !(active || entry.state === 'error'); parts.stop.disabled = ctx.blocked();
-                parts.unload.disabled = ctx.blocked();
+                parts.start.hidden = active || starting; parts.start.disabled = !!manager.missing(entry) || blocked;
+                parts.stop.hidden = !(active || entry.state === 'error'); parts.stop.disabled = blocked;
+                parts.unload.disabled = ctx.busy() || starting;
                 renderConfig(entry, parts);
+                if (active) entry.onRefresh?.();
             }
         }
         return { manager, refresh, update: refresh, reset: () => manager.reset().catch(error => ctx.log('Extension:', error.message)) };

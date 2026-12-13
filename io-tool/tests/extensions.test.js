@@ -179,3 +179,37 @@ test('Lattice example runs over SPI: ID read and config-flash programming sequen
     assert.ok(opcodes.includes(0x5E) && opcodes.includes(0x79));
     await controller.close();
 });
+
+test('WS2812 can open without a controller and needs no preconfigured RMT host', async () => {
+    const { manager, controller } = await fixture();
+    const entry = manager.install(fs.readFileSync(path.join(__dirname, '../extensions/ws2812.js'), 'utf8'), 'ws2812.js');
+    assert.equal(manager.missing(entry), '');
+    manager.ctx.controller = () => null;
+    assert.equal(manager.missing(entry), '');
+    const preview = manager.install("module.exports={id:'preview', name:'Preview', preview:true, load(api){api.ui.block('test')}}");
+    await manager.start(preview.id);
+    assert.equal(preview.api.esp.capabilities.rmt, false);
+    await manager.reset();
+    await controller.close();
+});
+
+test('runtime RMT selector includes its own output and rejects other owners', async () => {
+    const { manager, controller, pins } = await fixture();
+    const selected = [];
+    manager.ctx.rmtPanel = { selectOutput(pin, signal) { signal.throwIfAborted(); selected.push(pin); } };
+    manager.ctx.hosts.rmt = () => ({ controller, ready: true, config: { pin: pins[0] } });
+    controller.pinOwners.set(pins[0], 'RMT');
+    controller.pinOwners.set(pins[1], 'SPI');
+    manager.claims.set(pins[2], 'blink');
+    const entry = await manager.loadSource("module.exports={id:'led', name:'LED', load(){}}");
+    const output = entry.api.rmtOutput;
+    assert.deepEqual(output.pins(), [pins[0], ...pins.slice(3)]);
+    await assert.rejects(output.select(pins[1]), /GPIO/);
+    await assert.rejects(output.select(pins[2]), /GPIO/);
+    await output.select(pins[3]);
+    await manager.stop(entry.id);
+    await assert.rejects(output.select(pins[4]), { name: 'AbortError' });
+    assert.deepEqual(selected, [pins[3]]);
+    controller.pinOwners.clear();
+    await controller.close();
+});

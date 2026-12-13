@@ -1,5 +1,4 @@
-// WS2812 / SK6812 (RGB and RGBW) LED tool on top of the RMT output that was activated in the RMT block.
-// Activate RMT with 20 MHz resolution on the LED data pin first.
+// RMT is shared with the peripheral panel. Selecting a GPIO configures TX.
 (function () {
     const TYPES = {
         ws2812: { name: 'WS2812 / WS2812B · 3 Kanäle (GRB)', order: [1, 0, 2], channels: 3, t0h: 350, t0l: 900, t1h: 700, t1l: 550, gapUs: 80 },
@@ -37,21 +36,58 @@
     module.exports = {
         id: 'ws2812',
         name: 'WS2812 / SK6812',
-        version: '1.0',
+        version: '1.1', preview: true,
         description: 'Adressierbare LEDs (3- und 4-Kanal) mit Farbrad, Helligkeit, LED-Anzahl und Regenbogen.',
-        interfaces: [{ id: 'rmt', kinds: ['rmt'], label: 'RMT-Ausgang' }],
+        interfaces: [{ id: 'rmt', kinds: ['rmt'], label: 'RMT-Ausgang', optional: true, runtime: true }],
         async load(api) {
-            const host = api.interfaces.rmt.host;
+            const output = api.rmtOutput, hardware = api.esp.capabilities.rmt;
+            let host = output.current(), switching = false;
             const state = { type: 'ws2812', count: 8, hsv: { h: 0, s: 1, v: 1 }, white: 0, leds: [] };
             const block = api.ui.block('LED-Streifen');
             let animation = null, selection = [0, 0];
 
             const config = block.row();
+            block.root.classList.add('led-editor');
+            const pin = config.field('RMT-Ausgang', { options: [] });
+            function refreshPins() {
+                const selected = hardware ? output.current()?.config.pin : pin.value;
+                pin.input.replaceChildren(new Option(hardware ? 'GPIO wählen …' : 'Vorschau', ''));
+                for (const id of output.pins()) pin.input.add(api.ui.gpioOption(id));
+                pin.value = selected ?? '';
+            }
+            refreshPins();
+            api.ui.onRefresh(() => {
+                if (switching || host === output.current()) return;
+                animation?.abort();
+                host = output.current();
+                refreshPins();
+                block.setStatus('');
+            });
+            pin.input.addEventListener('focus', refreshPins);
+            pin.input.addEventListener('pointerdown', refreshPins);
+            pin.input.addEventListener('change', async () => {
+                if (!hardware) return;
+                if (pin.value === '') { refreshPins(); return; }
+                switching = pin.input.disabled = true;
+                try {
+                    host = await api.run(() => output.select(Number(pin.value)));
+                    block.setStatus('IO' + host.config.pin + ' · ' + host.actualHz / 1e6 + ' MHz');
+                } catch (error) {
+                    host = output.current();
+                    block.setStatus(error.message, 'error');
+                    api.log(error.message);
+                } finally {
+                    switching = pin.input.disabled = false;
+                    refreshPins();
+                }
+            });
             const typeField = config.field('LED-Typ', { options: Object.entries(TYPES).map(([id, type]) => [id, type.name]) });
             const countField = config.field('Anzahl LEDs', { value: state.count, type: 'number', width: '80px' });
             const brightnessField = config.field('Helligkeit %', { value: 20, type: 'number', width: '70px' });
             const liveField = config.field('Sofort senden', { value: true, type: 'checkbox' });
 
+            brightnessField.input.min = 0; brightnessField.input.max = 100;
+            countField.input.min = 1;
             const current = () => TYPES[state.type];
             const rgb = () => hsvToRgb(state.hsv.h, state.hsv.s, state.hsv.v);
             const color = () => [...rgb(), current().channels === 4 ? state.white : 0];
@@ -121,65 +157,108 @@
                 const c = rgb();
                 swatch.style.background = hex(c); hexInput.value = hex(c); native.value = hex(c);
                 valueSlider.value = Math.round(state.hsv.v * 100);
-                whiteSlider.disabled = current().channels !== 4;
+                whiteSlider.parentElement.hidden = current().channels !== 4;
                 drawWheel();
             }
 
             // LED preview strip: click selects a single LED, shift-click extends the range.
             const strip = document.createElement('div');
             strip.style.cssText = 'display:flex;flex-wrap:wrap;gap:3px;margin:8px 0;max-height:150px;overflow:auto';
-            block.body.append(strip);
+            const palette = document.createElement('div');
+            palette.className = 'led-palette';
+            for (const c of ['#ff0000', '#ff8000', '#ffff00', '#00ff00', '#00ffff', '#0080ff', '#8000ff', '#ff0080', '#ffffff']) {
+                const preset = document.createElement('button');
+                preset.style.background = c;
+                preset.title = c;
+                preset.setAttribute('aria-label', c);
+                preset.addEventListener('click', () => setFromHex(c));
+                palette.append(preset);
+            }
+            controls.append(palette);
+            const preview = document.createElement('div');
+            preview.className = 'led-preview';
+            preview.append(strip);
+            picker.append(preview);
+            const hint = block.text(hardware ? 'GPIO wählen aktiviert RMT mit 20 MHz. Umschalt + Klick wählt einen LED-Bereich.' : 'Lokale Vorschau · Für die Ausgabe den RMT-Stub laden.');
+            preview.prepend(hint);
             function resize() {
                 const count = Math.max(1, Math.min(Math.floor(MAX_SYMBOLS / (current().channels * 8)), Number(countField.value) | 0 || 1));
                 countField.value = count; state.count = count;
                 while (state.leds.length < count) state.leds.push([0, 0, 0, 0]);
                 state.leds.length = count;
                 selection = [Math.min(selection[0], count - 1), Math.min(selection[1], count - 1)];
+                fromRange.value = Math.min(...selection) + 1;
+                toRange.value = Math.max(...selection) + 1;
+                countField.input.max = Math.floor(MAX_SYMBOLS / (current().channels * 8));
+                fromRange.input.max = toRange.input.max = count;
                 paintStrip();
             }
             function paintStrip() {
-                strip.replaceChildren(...state.leds.map((led, index) => {
-                    const dot = document.createElement('button');
+                while (strip.children.length > state.count) strip.lastChild.remove();
+                state.leds.forEach((led, index) => {
+                    const dot = strip.children[index] || document.createElement('button');
                     const lo = Math.min(...selection), hi = Math.max(...selection), shown = hex(led.slice(0, 3).map((v, i) => Math.min(255, Math.round(v + (current().channels === 4 ? led[3] : 0)))));
-                    dot.style.cssText = `width:18px;height:18px;padding:0;border-radius:50%;background:${shown};border:2px solid ${index >= lo && index <= hi ? '#fff' : '#39434d'}`;
+                    dot.style.cssText = `width:22px;height:22px;min-height:0;padding:0;border-radius:50%;background:${shown};border:2px solid ${index >= lo && index <= hi ? '#fff' : '#39434d'}`;
                     dot.title = `LED ${index + 1}`;
+                    dot.setAttribute('aria-label', dot.title);
+                    dot.setAttribute('aria-pressed', index >= lo && index <= hi);
+                    if (dot.parentNode) return;
                     dot.addEventListener('click', event => { selection = event.shiftKey ? [selection[0], index] : [index, index]; fromRange.value = Math.min(...selection) + 1; toRange.value = Math.max(...selection) + 1; paintStrip(); });
-                    return dot;
-                }));
+                    strip.append(dot);
+                });
             }
 
             const range = block.row();
             const fromRange = range.field('LED von', { value: 1, type: 'number', width: '70px' }), toRange = range.field('bis', { value: 1, type: 'number', width: '70px' });
             const readRange = () => {
-                const from = Math.max(1, Number(fromRange.value) | 0), to = Math.min(state.count, Math.max(from, Number(toRange.value) | 0));
+                const from = Math.min(state.count, Math.max(1, Number(fromRange.value) | 0)), to = Math.min(state.count, Math.max(from, Number(toRange.value) | 0));
                 selection = [from - 1, to - 1]; return selection;
             };
+            for (const field of [fromRange, toRange]) field.input.addEventListener('change', () => { readRange(); resize(); });
             async function send() {
+                if (!hardware) { block.setStatus('Vorschau'); return; }
+                if (!host || host !== output.current()) throw new Error('RMT-Ausgang wählen.');
+                if (host.config.idle || host.config.resolution !== 20000000) {
+                    switching = true;
+                    try { host = await output.select(host.config.pin); }
+                    finally { switching = false; }
+                }
                 const type = current(), data = encode(type, state.leds, brightness(), host.actualHz);
                 const result = await host.send(data, { idleUs: type.gapUs, signal: api.signal });
                 block.setStatus(`${state.count} LEDs · ${result.values[0]} Symbole`);
             }
-            const apply = async fn => { fn(); paintStrip(); if (liveField.value) await send(); };
+            const apply = async fn => { animation?.abort(); fn(); paintStrip(); if (liveField.value) await send(); };
             range.button('Auswahl setzen', () => apply(() => { const [a, b] = readRange(); for (let i = a; i <= b; i++) state.leds[i] = color(); }), { primary: true });
             range.button('Alle setzen', () => apply(() => { state.leds = state.leds.map(() => color()); }));
             range.button('Alle aus', () => apply(() => state.leds.forEach((_, i) => state.leds[i] = [0, 0, 0, 0])));
             range.button('Regenbogen', () => apply(() => state.leds.forEach((_, i) => { state.leds[i] = [...hsvToRgb(i / state.count * 360, 1, 1), 0]; })));
             range.button('Senden', send);
 
+            preview.append(range.el);
             const anim = block.row();
             const speed = anim.field('Geschwindigkeit', { options: [['1', 'langsam'], ['3', 'mittel'], ['8', 'schnell']] });
             const toggle = anim.button('Regenbogen-Animation starten', async () => {
                 if (animation) { animation.abort(); return; }
+                if (switching) return;
+                if (hardware && !host) throw new Error('RMT-Ausgang wählen.');
+                if (hardware && (host.config.idle || host.config.resolution !== 20000000)) {
+                    switching = true;
+                    try { host = await api.run(() => output.select(host.config.pin)); }
+                    finally { switching = false; }
+                }
                 const abort = animation = new AbortController();
                 toggle.textContent = 'Animation stoppen';
                 const started = performance.now();
+                let nextPaint = 0;
                 try {
                     // One outstanding frame at a time; the phase follows the clock so slow links only drop frames.
                     while (!abort.signal.aborted && !api.signal.aborted) {
+                        if (switching) { await api.sleep(20); continue; }
                         const phase = (performance.now() - started) / 1000 * Number(speed.value) * 30;
                         state.leds = state.leds.map((_, i) => [...hsvToRgb((i / state.count * 360 + phase) % 360, 1, 1), 0]);
                         await send();
-                        await api.sleep(10);
+                        if (performance.now() >= nextPaint) { paintStrip(); nextPaint = performance.now() + 100; }
+                        await api.sleep(hardware ? 10 : 80);
                     }
                 } finally { animation = null; toggle.textContent = 'Regenbogen-Animation starten'; paintStrip(); }
             }, { raw: true });
@@ -187,7 +266,7 @@
             typeField.input.addEventListener('change', () => { state.type = typeField.value; changed(); resize(); });
             countField.input.addEventListener('change', resize);
             api.signal.addEventListener('abort', () => animation?.abort());
-            block.text(`Datenleitung am gewählten RMT-Ausgang (${api.interfaces.rmt.label}); Pegelwandler 3,3 V → 5 V empfohlen. Bis ${MAX_SYMBOLS / 24 | 0} LEDs (3 Kanäle) bzw. ${MAX_SYMBOLS / 32} LEDs (4 Kanäle).`);
+            block.text(`Pegelwandler 3,3 V → 5 V empfohlen. Bis ${MAX_SYMBOLS / 24 | 0} LEDs (3 Kanäle) bzw. ${MAX_SYMBOLS / 32} LEDs (4 Kanäle).`);
             changed(); resize();
         }
     };

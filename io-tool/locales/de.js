@@ -2,6 +2,22 @@
     'use strict';
     // English source text -> German translation; {0}, {1}, ... preserve dynamic values.
     const messages = {
+    "Only load trusted scripts. They have full access to the page and board.": "Nur vertrauenswürdige Skripte laden. Sie haben vollen Zugriff auf Seite und Board.",
+    "Local preview · Load the RMT stub for hardware output.": "Lokale Vorschau · Für die Ausgabe den RMT-Stub laden.",
+    "Selecting a GPIO activates RMT at 20 MHz. Shift-click selects a range of LEDs.": "GPIO wählen aktiviert RMT mit 20 MHz. Umschalt + Klick wählt einen LED-Bereich.",
+    "RMT output": "RMT-Ausgang",
+    "Select an RMT output.": "RMT-Ausgang wählen.",
+    "Select GPIO …": "GPIO wählen …",
+    "LED strip": "LED-Streifen",
+    "LED type": "LED-Typ",
+    "LED count": "Anzahl LEDs",
+    "Send immediately": "Sofort senden",
+    "Set selection": "Auswahl setzen",
+    "Set all": "Alle setzen",
+    "All off": "Alle aus",
+    "Rainbow": "Regenbogen",
+    "Start rainbow animation": "Regenbogen-Animation starten",
+    "Stop animation": "Animation stoppen",
     "ADC means per edge; logarithmic delay axis": "ADC-Mittelwerte je Flanke; logarithmische Zeitachse",
     "Digital readback per edge; logarithmic delay axis": "Digitale Istwerte je Flanke; logarithmische Zeitachse",
     "Digital readback per edge; separate lane per drive level": "Digitale Istwerte je Flanke; eigene Spur je Treiberstufe",

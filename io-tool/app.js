@@ -60,6 +60,7 @@
 
     const extensionPanel = ESPIO.createExtensionPanel({ controller: () => controller, chip: () => chip, board: () => board, pins: exposedPins, session: () => session, gpioOption, log,
         blocked: () => busy || operation || !accelerated(), setOperation: value => { operation = value; updateControls(); },
+        busy: () => busy || operation, rmtPanel,
         hosts: { i2c: () => i2cPanel.host(), spi: () => peripheralPanels.host('spi'), pwm: () => peripheralPanels.host('pwm'), rmt: () => rmtPanel.host() } });
 
     function gpioOption(id) {

@@ -8,8 +8,10 @@
     const hex = (value, digits = 2) => '0x' + (value >>> 0).toString(16).toUpperCase().padStart(digits, '0');
     const sleep = (ms, signal) => new Promise((resolve, reject) => {
         if (signal?.aborted) return reject(new DOMException('Extension stopped.', 'AbortError'));
-        const timer = setTimeout(resolve, ms);
-        signal?.addEventListener('abort', () => { clearTimeout(timer); reject(new DOMException('Extension stopped.', 'AbortError')); }, { once: true });
+        const cancel = () => { clearTimeout(timer); reject(new DOMException('Extension stopped.', 'AbortError')); };
+        const timer = setTimeout(() => { signal?.removeEventListener('abort', cancel); resolve(); }, ms);
+        if (signal?.aborted) cancel();
+        else signal?.addEventListener('abort', cancel, { once: true });
     });
 
     function parseExtension(source, origin = 'extension') {
@@ -31,7 +33,7 @@
             unique(item.id);
             const kinds = item.kinds || (item.kind ? [item.kind] : []);
             if (!kinds.length || kinds.some(kind => !INTERFACE_KINDS.includes(kind))) throw new Error(`${origin}: interface "${item.id}" needs kinds from ${INTERFACE_KINDS.join(', ')}.`);
-            return { id: item.id, kinds, label: item.label || item.id, optional: !!item.optional };
+            return { id: item.id, kinds, label: item.label || item.id, optional: !!item.optional, runtime: !!item.optional && !!item.runtime };
         });
         const gpios = (def.gpios || []).map(item => {
             unique(item.id);
@@ -39,7 +41,7 @@
             if (!['input', 'output'].includes(mode)) throw new Error(`${origin}: GPIO "${item.id}" has an invalid mode.`);
             return { id: item.id, label: item.label || item.id, mode, pull: item.pull || 'none', level: item.level ? 1 : 0, optional: !!item.optional, hint: item.hint || '' };
         });
-        return { id: def.id, name: def.name, version: def.version || '', description: def.description || '', author: def.author || '', interfaces, gpios, load: def.load, unload: def.unload };
+        return { preview: def.preview === true, id: def.id, name: def.name, version: def.version || '', description: def.description || '', author: def.author || '', interfaces, gpios, load: def.load, unload: def.unload };
     }
 
     class ExtensionManager {
@@ -92,7 +94,7 @@
         }
         // Returns the reason the extension cannot start, or '' when all requirements are met.
         missing(entry) {
-            if (!this.ctx.controller()) return 'Verbinden oder Demo starten.';
+            if (!this.ctx.controller() && !entry.def.preview) return 'Verbinden oder Demo starten.';
             for (const decl of entry.def.interfaces) if (!decl.optional && !this.selectedInterface(entry, decl)) {
                 return this.availableInterfaces(decl).length ? `${decl.label}: Schnittstelle wählen.` : `${decl.label}: ${decl.kinds.map(kind => KIND_NAMES[kind]).join(' / ')} im Peripherie-Block aktivieren.`;
             }
@@ -145,6 +147,7 @@
 
         async teardown(entry) {
             entry.abort?.abort();
+            entry.onRefresh = null;
             try { if (entry.api) await entry.def.unload?.(entry.api); }
             catch (error) { this.ctx.log?.(`${entry.def.name} unload:`, error.message); }
             for (const block of [...entry.blocks]) block.remove();
@@ -208,10 +211,23 @@
                 esp: {
                     chip: { id: chip.id, name: chip.name }, board: { id: board.id, name: board.name }, session: ctx.session(),
                     pins: ctx.pins().slice().sort((a, b) => a - b),
-                    capabilities: Object.fromEntries([...INTERFACE_KINDS, 'flash'].map(kind => [kind, !!controller.transport.supports?.(kind.toUpperCase())])),
-                    identity: controller.transport.identity || null
+                    capabilities: Object.fromEntries([...INTERFACE_KINDS, 'flash'].map(kind => [kind, !!controller?.transport.supports?.(kind.toUpperCase())])),
+                    identity: controller?.transport.identity || null
                 },
                 gpios, interfaces,
+                rmtOutput: {
+                    current: () => ctx.hosts.rmt?.(),
+                    pins() {
+                        const pins = manager.freeGpios(entry, { mode: 'output' });
+                        const pin = this.current()?.config.pin;
+                        if (Number.isInteger(pin)) pins.push(pin);
+                        return pins.sort((a, b) => a - b);
+                    },
+                    async select(pin) {
+                        if (!this.pins().includes(pin)) throw new Error('GPIO nicht verfügbar.');
+                        return ctx.rmtPanel.selectOutput(pin, signal);
+                    }
+                },
                 // Shortcuts to the first bound/active host of each kind.
                 get i2c() { return first('i2c'); }, get spi() { return first('spi'); }, get rmt() { return first('rmt'); }, get pwm() { return first('pwm'); },
                 // Any pin that is not owned by a peripheral can be claimed ad hoc.
@@ -229,12 +245,14 @@
                 util: { hex, sleep: (ms, abort = signal) => sleep(ms, abort), parseHex: ctx.parseHex || (text => Uint8Array.from(text.trim().split(/[\s,;]+/).filter(Boolean), part => parseInt(part.replace(/^0x/i, ''), 16))) },
                 // Serialises a long-running task with the lab's own operations and reports failures.
                 async run(task) {
-                    if (ctx.blocked()) throw new Error('Das Lab ist gerade beschäftigt.');
+                    if ((entry.def.preview ? ctx.busy : ctx.blocked)?.()) throw new Error('Das Lab ist gerade beschäftigt.');
                     ctx.setOperation(true);
                     try { return await task(signal); }
                     finally { ctx.setOperation(false); }
                 },
                 ui: {
+                    gpioOption: ctx.gpioOption,
+                    onRefresh(fn) { entry.onRefresh = fn; },
                     // Blocks are tracked here so unloading removes them even if the extension forgets to.
                     block(title, options) {
                         const block = ctx.ui.block(entry, title, options, api), remove = block.remove.bind(block);
