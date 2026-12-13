@@ -453,8 +453,10 @@ Die erste Boardauswahl enthält:
 | Waveshare ESP32-P4-ETH | Herstellerfoto mit den 27 GPIOs des 40-Pin-Headers und 7 schematischen SD-/Enable-Pads |
 | Roher Chip, für jedes Profil | Alle gültigen logischen GPIOs; ausdrücklich keine Gehäuse-Padnummern |
 
-Flash-/PSRAM-Pins sind einschließlich packageabhängiger Speicherpins
-konservativ reserviert. Ebenso bleiben **UART0- und USB-Pins gleichzeitig
+Dedizierte PSRAM-Pins sind bei „Alle verfügbaren GPIOs“ und im I²C-Scanner
+vorausgewählt, sofern sie frei und auf dem Board verfügbar sind. Das betrifft
+ESP32 IO16/17, S2/S3 IO26, C5 IO15 und C61 IO14. Beim Verbinden bleiben sie
+unverändert. Gemeinsam mit Flash genutzte Leitungen bleiben reserviert. Ebenso bleiben **UART0- und USB-Pins gleichzeitig
 reserviert**, unabhängig vom gewählten Transport. So werden weder die laufende
 Verbindung noch ein eventuell angeschlossener USB-UART-Bridge-Ausgang durch
 Pinmux-Änderungen beeinflusst. Die Chipansicht hebt diese Reservierungen nicht

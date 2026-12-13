@@ -5,8 +5,8 @@
   "text": "0x40090000",
   "data": "0x3ffcc000",
   "textBudget": 28672,
-  "dataBudget": 16384,
-  "stack": 2048,
+  "dataBudget": 20480,
+  "stack": 4096,
   "registerStart": "0x3ff00000",
   "registerEnd": "0x3ff80000",
   "transports": [

@@ -10,7 +10,7 @@
   "framing": "SLIP",
   "maxPacketLength": 1024,
   "maxRegisterDelayUs": 100000,
-  "buildVersion": "0.9.6",
+  "buildVersion": "0.9.7",
   "header": [
     [
       "magic",
@@ -34,7 +34,9 @@
     "CONFIGURE": 1,
     "TRANSFER": 2,
     "RELEASE": 3,
-    "INFO": 4
+    "INFO": 4,
+    "I2C_DISCOVER": 5,
+    "I2C_DISCOVER_GROUP": 6
   },
   "identityFlags": {
     "MAC_VALID": 1,
@@ -931,7 +933,9 @@
     "I2S": 7,
     "CAPTURE": 8,
     "FLASH": 9,
-    "FUSES": 10
+    "FUSES": 10,
+    "I2C_DISCOVER": 11,
+    "I2C_DISCOVER_GROUP": 12
   },
   "modules": {
     "I2C": {

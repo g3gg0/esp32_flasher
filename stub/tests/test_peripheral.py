@@ -32,6 +32,35 @@ class PeripheralTest(unittest.TestCase):
     def status(self, reply): return struct.unpack_from('<I', reply, 8)[0]
     def error(self, reply): return struct.unpack_from('<I', reply, 16)[0]
 
+    def test_parallel_gpio_discovery(self):
+        op = SPEC['operations']['I2C_DISCOVER']
+        probe = request('I2C', op, args=[0, 6, 2, 0x39, 8], timeout=100000)
+        low_clock = self.exchange(request('I2C', op, args=[2, 3, 0, 3, 8]))[0]
+        self.assertEqual(len(low_clock), 56)
+        self.assertEqual(struct.unpack_from('<II', low_clock, 24), (0, 0))
+        for reply in self.exchange(probe, probe):
+            self.assertEqual(self.status(reply), 0)
+            self.assertEqual(struct.unpack_from('<II', reply, 24), (2, 2))
+            self.assertEqual(struct.unpack('<8Q', reply[56:]), (0, 0, 0, 2 | (1 << 33), 1 << 33, 0, 0, 0))
+        slow = request('I2C', op, args=[0, 6, 2, 0x39, 8, 1], timeout=100000)
+        for mode in ('ack-glitch', 'idle-delay'):
+            self.assertEqual(self.exchange(slow, mode=mode)[0][56:], reply[56:])
+        self.assertNotEqual(self.status(self.exchange(probe, mode='clock-stuck')[0]), 0)
+        for args in ([0, 3, 0, 3, 1], [64, 2, 0, 3, 1], [0, 0, 0, 3, 1],
+                     [0, 2, 0, 2, 1], [0, 2, 0, 119, 2], [0, 2, 0, 3, 9], [0, 2, 256, 3, 1]):
+            self.assertNotEqual(self.status(self.exchange(request('I2C', op, args=args))[0]), 0)
+
+    def test_group_discovery_validates_every_clock_lane_and_returns_individual_acks(self):
+        op = SPEC['operations']['I2C_DISCOVER_GROUP']
+        def group(clock_low, clock_high):
+            return request('I2C', op, args=[clock_low, 2, 2, 0x3c, 2, 1, clock_high], timeout=100000)
+        good, held, overlap, empty = self.exchange(group(1, 4), group(5, 4), group(1, 2), group(0, 0))
+        self.assertEqual(self.status(good), 0)
+        self.assertEqual(struct.unpack('<2Q', good[56:]), (2 | (1 << 33), 1 << 33))
+        self.assertEqual(len(held), 56)  # IO2 prevents the clock group from going idle.
+        self.assertNotEqual(self.status(overlap), 0)
+        self.assertNotEqual(self.status(empty), 0)
+
     def test_i2c_combined_read_and_fifo_bounds(self):
         config=request('I2C', 1, args=[400000])
         r=self.exchange(config, request('I2C', 2, args=[0x50, 2, 32], data=b'\x12\x34'))[-1]

@@ -53,3 +53,6 @@
  #rmt-panel #rmt-send{flex:1}
  #rmt-panel #rmt-settings{display:inline-block}
 }
+
+#i2c-addresses button:has(span){display:flex;flex-direction:column;align-items:flex-start;max-width:100%;gap:5px;text-align:left}
+#i2c-addresses button span{font-size:11px;font-weight:400;color:var(--muted);white-space:normal;max-width:340px}

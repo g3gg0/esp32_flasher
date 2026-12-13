@@ -60,7 +60,7 @@
 
     const extensionPanel = ESPIO.createExtensionPanel({ controller: () => controller, chip: () => chip, board: () => board, pins: exposedPins, session: () => session, gpioOption, log,
         blocked: () => busy || operation || !accelerated(), setOperation: value => { operation = value; updateControls(); },
-        busy: () => busy || operation, rmtPanel,
+        busy: () => busy || operation, rmtPanel, scanDefaults: () => scanTargets(true),
         hosts: { i2c: () => i2cPanel.host(), spi: () => peripheralPanels.host('spi'), pwm: () => peripheralPanels.host('pwm'), rmt: () => rmtPanel.host() } });
 
     function gpioOption(id) {
@@ -1084,8 +1084,8 @@
         $('scan-results').replaceChildren();
         const p = document.createElement('p'); p.textContent = ''; $('scan-results').append(p);
     }
-    function scanTargets() {
-        const all = $('scan-target').value === 'all', ids = all ? [...(controller?.pins.keys() || [])] : [selectedPin];
+    function scanTargets(all = $('scan-target').value === 'all') {
+        const ids = all ? [...(controller?.pins.keys() || [])] : [selectedPin];
         // Bulk scans skip reserved pins; a single, explicitly selected pin may be scanned.
         return ids.filter(id => controller?.pins.has(id) && !(all && pinReason(id)) && !controller.pinOwners.has(id));
     }

@@ -46,9 +46,18 @@ window, stack size, transports, SDMMC support and optional DMA alias offset)
 and a Makefile. These files are the single target registry:
 `scripts/targets.py` generates `targets.js` for browser validation; the builder
 reads the same definitions. There is no second browser-maintained RAM map.
-For the C3, `iramDramOffset` maps the IRAM reservation to its DRAM alias so
-the registry can reject code/data reservations that share physical SRAM.
-New target directories are discovered by Make and the generator automatically.
+Build 0.9.7 reserves 20 KiB of data RAM per target, including a 4 KiB
+stack. C2 data moved to 0x3FCA6000. Its old 0x3FCA4000 base overlapped the
+last 4 KiB of the 20 KiB code reservation through the 0x6E0000 alias.
+The target generator checks full reservations against download-mode windows
+and translates C2/C3/S2/S3 instruction addresses to physical data aliases.
+ESP32 stays below the inverted shared bank. P4 avoids both ROM work areas.
+The build checks these windows against each target's ESP-IDF soc/soc.h.
+New chips require an entry in scripts/targets.py WINDOWS as well as target.json.
+Run `make check` after rebuilding all targets. It verifies the browser registry,
+manifest versions, RAM footprints, entry points and padded segment hashes,
+then reports remaining capacity. Free data excludes the entire reserved stack.
+These static checks cannot measure peak stack depth or verify live ROM behavior.
 ESP32/S2/S3 use IDF's matching compiler wrappers, including the correct CPU
 configuration and libgcc multilib. The build verifies that selection.
 The build emits an ELF, map, and raw text/data in
@@ -56,7 +65,7 @@ The build emits an ELF, map, and raw text/data in
 base64 RAM segments, lengths, SHA-256 hashes and entry address. Publish/serve
 those manifests together with the source tree. They are included for local use.
 The linker bounds IRAM/DRAM; the packager rejects unexpected allocated sections.
-BSS is cleared by startup and never uploaded. A separate 2-KiB stack and
+BSS is cleared by startup and never uploaded. A separate 4-KiB stack and
 1-KiB packet buffer keep usage bounded. P4/S3 add 640 bytes of linker-owned DMA
 storage, excluded from BSS zeroing. P4 uses the uncached alias; S3 uses directly
 accessible internal SRAM. Compiler `size` includes read-only
@@ -376,6 +385,14 @@ Host-native tests exercise the actual parser/shared driver with mocked
 hardware. Browser QA covers all ten profiles with a simulated serial peer;
 these checks do not validate physical bus timing, electrical behavior or boards.
 
+### Grouped I2C GPIO discovery
+
+`I2C_DISCOVER_GROUP` uses the same address batches and per-SDA ACK masks as
+`I2C_DISCOVER`. In the group command `args[0]` and `args[6]` carry the low and
+high words of the SCL mask instead of a single GPIO index. All SCL lanes must
+be released HIGH before sampling ACK. The host must configure exclusively
+leased pins as open-drain outputs and restore them after discovery.
+
 ### Shared RMT streaming (build 0.6.0, protocol 1.4)
 
 ESP32, S2, S3, C3, C5, C6, H2 and P4 share `rmt.c` and an IDF LL adapter
@@ -416,10 +433,11 @@ uploaded bytes]. Repetition concatenates streams; idle pause follows the last
 repetition. WS2812 GRB symbols and patterns are generated in JavaScript, with
 up to 1365 LEDs per upload. The device implements a generic sequence sender.
 
-I2C address and register scans continue after structured device IO_ERROR/NACK
-and TIMEOUT responses. Register errors remain visible in their table rows.
-Cancellation, broken serial transport and invalid protocol/configuration still
-stop scanning.
+The hardware I2C port uses open-drain SDA and SCL; both lines need pull-ups.
+The address scan skips NACKs and stops on timeouts or other bus errors.
+Register scans still record device IO_ERROR and TIMEOUT in the table and
+continue. Cancellation, broken transport and invalid protocol/configuration
+stop either scan.
 
 ### Flash operations (build 0.7.0, protocol 1.5)
 
@@ -524,7 +542,7 @@ sent as ordinary named records. Missing ROM header fields are explicit text.
 The UI groups, filters and exports records generically. Fuses are available
 only with the accelerated stub. P4 Fuses/ROM display was confirmed by the
 user; the other profiles are covered by native and simulated-browser tests.
-Code/data remain RAM-only. DRAM budgets are 16 KiB, or 10 KiB on C2/C61;
+Code/data remain RAM-only. Earlier builds reserved 16 KiB, or 10 KiB on C2/C61;
 C61 places data at 0x40805000 to keep its enlarged code reservation separate.
 The loader accepts smaller valid budgets within current target bounds and
 reports the mismatching field if UI and manifest layouts differ.
@@ -544,8 +562,7 @@ midpoint delays. Pins are restored before the response, including error paths.
 The existing capture reply and the new at-most-1004-byte result share a union.
 There is no heap allocation. The additional routine requires 28 KiB IRAM
 reservations for ESP32/S2/S3/P4 and 20 KiB for C2/C61; other targets keep 24 KiB.
-C61 reserves 11 KiB DRAM; C2 keeps 10 KiB and other targets keep 16 KiB, all
-including their 2 KiB stack. Builds still use ESP-IDF 6.1 and run exclusively
+For current DRAM and stack reservations see the build 0.9.7 notes above. Builds still use ESP-IDF 6.1 and run exclusively
 from RAM. Obsolete RMT periph-clock calls were removed to match the installed
 6.1 LL API; the existing group-clock calls retain clock enable/disable behavior.
 
@@ -612,3 +629,22 @@ point, zero if unavailable and 65535 when saturated. Packet sizes and record
 ordering are unchanged; older browsers ignore it and newer browsers accept
 zero from older stubs. This exposes the trigger separately from the estimated
 conversion midpoint without claiming a measured analog sample aperture.
+
+## Parallel GPIO discovery for I²C
+
+Capability `I2C_DISCOVER` adds operation 5 to I2CC. It uses GPIO latches
+directly, without configuring a hardware I²C controller. The browser leases
+the pins, saves the previous routing and configures released open-drain
+outputs with input enabled before issuing the operation. It restores the
+saved registers when the scan completes or is cancelled.
+
+Arguments are SCL GPIO number, two 32-bit SDA masks (IO0–31 and IO32–63),
+first 7-bit address, count (1–8 within 0x03–0x77) and an optional slow flag
+(1 for 20 µs instead of 8 µs per nominal half period). The GPIO driver checks
+that SCL has risen and uses a majority of three samples for each ACK.
+A successful I2CR
+returns the idle-high SDA masks in values 0 and 1 followed by one little-endian
+64-bit ACK mask per address. Two zero masks and no payload indicate no usable
+idle bus. A stretch timeout releases the lines and returns a timeout error.
+Only the write address is clocked. The host repeats each candidate on the
+individual SDA line. Parallel probes may affect other connected circuitry.

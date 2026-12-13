@@ -13,9 +13,10 @@ ROOT = Path(__file__).resolve().parents[1]
 REF = "v5.5.1"
 CHIPS = ["esp32", "esp32s2", "esp32s3", "esp32c2", "esp32c3", "esp32c5", "esp32c6", "esp32c61", "esp32h2", "esp32p4"]
 
-# Memory pins must never be remuxed while the ROM/stub is using them. Include
-# package-dependent octal-memory pins conservatively; raw chip view keeps these
-# exclusions. Board profiles can add constraints, never silently remove them.
+# The I/O stub runs in internal SRAM. Include dedicated PSRAM signals in
+# scans, but leave them untouched at connect time. Shared flash lines stay reserved.
+PSRAM_ONLY = {"esp32": {16, 17}, "esp32s2": {26}, "esp32s3": {26},
+              "esp32c5": {15}, "esp32c61": {14}}
 MEMORY = {
     "esp32": [6, 7, 8, 9, 10, 11, 16, 17],
     "esp32s2": list(range(26, 33)),
@@ -101,7 +102,8 @@ def generate(chip):
     for pin in range(pin_count):
         if not valid_mask & (1 << pin): continue
         reasons = []
-        if pin in memory: reasons.append("Flash / PSRAM / package-dependent memory")
+        psram = pin in PSRAM_ONLY.get(chip, ())
+        if pin in memory and not psram: reasons.append("Flash / PSRAM / package-dependent memory")
         if pin in uart: reasons.append("UART0 bootloader transport")
         if pin in usb: reasons.append("USB transport / PHY")
         mux_name = f"IO_MUX_GPIO{pin}_REG"
@@ -111,6 +113,7 @@ def generate(chip):
         item = {"id": pin, "mux": mux, "output": bool(output_mask & (1 << pin)),
                 "pulls": chip != "esp32" or pin < 34, "reserved": "; ".join(reasons),
                 "strap": pin in STRAPS[chip], "digitalRoute": []}
+        if psram: item["psram"] = True
         pins.append(item)
 
     # GPIO0..7/15 can belong to the independent LP domain. Route back to HP GPIO.
@@ -137,7 +140,11 @@ def generate(chip):
             fields = [part.strip() for part in row.split(",")]
             target = next((pin for pin in pins if pin["id"] == gpio), None)
             if target:
-                target["digitalRoute"].append({"address": n(fields[0]), "mask": n(fields[1])})
+                route = {"address": n(fields[0]), "mask": n(fields[1])}
+                # ESP32 erratum GPIO-3.6: RTC pads ignore the digital pull fields.
+                if chip == "esp32" and target["pulls"]:
+                    route.update(pullUp=n(fields[4]), pullDown=n(fields[5]))
+                target["digitalRoute"].append(route)
 
     banks = []
     for suffix in ("", "1"):

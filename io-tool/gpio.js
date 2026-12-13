@@ -152,8 +152,9 @@
             return this.queue.run(async () => {
                 for (const id of ids) {
                     if (!this.active) break;
-                    // Reserved pins (flash, USB, console) are only read until the user explicitly configures them.
-                    if (this.readOnly || this.descriptor(id).reserved) this.pins.set(id, { id, mode: 'observe', pull: null, level: null, read: null, history: new History() });
+                    // PSRAM lines are scan candidates, but connecting alone must not drive them.
+                    const pin = this.descriptor(id);
+                    if (this.readOnly || pin.reserved || pin.psram) this.pins.set(id, { id, mode: 'observe', pull: null, level: null, read: null, history: new History() });
                     else await this.configurePin(id, 'input');
                 }
                 if (this.transport.supports?.('CAPTURE')) await this.transport.captureConfigureGPIO(this.chip.gpio.banks.map(b => b.input));

@@ -33,6 +33,7 @@ jobs:
           for target in "${targets[@]}"; do
             python3 stub/scripts/build.py --target "$target"
           done
+          make -C stub check
       - name: Configure GitHub Pages
         if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
         uses: actions/configure-pages@v5

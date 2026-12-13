@@ -234,6 +234,17 @@ test('every chip profile has a generated target and a validated RAM-only build',
     await assert.rejects(prepareAccelerated('esp32c99', () => { throw new Error('must not fetch'); }), /no accelerated/);
 });
 
+test('RAM upload cannot consume stack space or use the old C2 data alias', async () => {
+    const value = manifest('esp32c2');
+    value.ram.dataStart = value.segments[1].address = 0x3fca4000;
+    await assert.rejects(prepareAccelerated('esp32c2', fetchManifest(value)), /dataStart/);
+    for (const chip of Object.keys(acceleratedTargets)) {
+        const bad = manifest(chip);
+        bad.ram.dataUsed = bad.ram.stackBytes + 16;
+        await assert.rejects(prepareAccelerated(chip, fetchManifest(bad)), /outside reserved RAM/);
+    }
+});
+
 test('older smaller RAM reservations stay loadable inside current target limits', async () => {
     const value=manifest('esp32p4');
     value.ram.textBudget=Math.ceil(value.segments[0].length/256)*256;

@@ -9,7 +9,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
-from targets import load_targets, generate as generate_targets
+from targets import WINDOWS, load_targets, generate as generate_targets
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -67,10 +67,13 @@ SECTIONS {{
   /DISCARD/ : {{ *(.eh_frame .eh_frame.* .comment .riscv.attributes .xtensa.info) }}
 }}
 ASSERT(SIZEOF(.text) <= {text_budget}, "IRAM budget exceeded")
-ASSERT(SIZEOF(.data) + SIZEOF(.bss) + SIZEOF(.dma) + SIZEOF(.stack) <= {data_budget}, "DRAM budget exceeded")
+ASSERT(_stack_top <= ORIGIN(dram) + LENGTH(dram), "DRAM budget exceeded")
 '''
     (out / "stub.ld").write_text(linker)
-    flags = ["-Os", "-g", "-Wall", "-Wextra", "-Werror", "-ffreestanding", "-fno-builtin", "-fno-stack-protector", "-ffunction-sections", "-fdata-sections", "-nostdlib", "-Wl,--gc-sections", f"-Wl,-Map={out / 'stub.map'}", f"-T{out / 'stub.ld'}", f'-DSTUB_CHIP="{target}"', f'-DSTUB_CPU="{cfg["cpu"]}"', f'-DSTUB_CORES={cfg["cores"]}', f'-DSTUB_IDF="6.1"', f'-DSTUB_UART_HEADER="{target}/rom/uart.h"', f'-DSTUB_REG_START={cfg["registerStart"]}u', f'-DSTUB_REG_END={cfg["registerEnd"]}u', f'-DSTUB_HAS_SDMMC={int(cfg.get("sdmmc", False))}', f'-DSTUB_DMA_UNCACHED_OFFSET={cfg.get("dmaUncachedOffset", "0x0")}u']
+    flags = ["-Os", "-flto", "-Wl,-u,memset,-u,memcpy", "-g", "-Wall", "-Wextra", "-Werror", "-ffreestanding", "-fno-builtin", "-fno-stack-protector", "-ffunction-sections", "-fdata-sections", "-nostdlib", "-Wl,--gc-sections", f"-Wl,-Map={out / 'stub.map'}", f"-T{out / 'stub.ld'}", f'-DSTUB_CHIP="{target}"', f'-DSTUB_CPU="{cfg["cpu"]}"', f'-DSTUB_CORES={cfg["cores"]}', f'-DSTUB_IDF="6.1"', f'-DSTUB_UART_HEADER="{target}/rom/uart.h"', f'-DSTUB_REG_START={cfg["registerStart"]}u', f'-DSTUB_REG_END={cfg["registerEnd"]}u', f'-DSTUB_HAS_SDMMC={int(cfg.get("sdmmc", False))}', f'-DSTUB_DMA_UNCACHED_OFFSET={cfg.get("dmaUncachedOffset", "0x0")}u']
+    # The LEDC HAL changed during IDF 6.1 development.
+    if "sig_out0_idx" in (components / "esp_hal_ledc/include/hal/ledc_periph.h").read_text():
+        flags.append("-DSTUB_LEGACY_LEDC=1")
     if cfg["cpu"] == "riscv32":
         flags += ["-march=rv32imc_zicsr_zifencei", "-mabi=ilp32", "-msmall-data-limit=0", "-mno-relax"]
     else:
@@ -90,6 +93,23 @@ ASSERT(SIZEOF(.data) + SIZEOF(.bss) + SIZEOF(.dma) + SIZEOF(.stack) <= {data_bud
         flags += [f'-T{legacy_flash}']
     elf = out / "stub.elf"
     sources = [ROOT / f'src/{name}' for name in ('start.S', 'stub.c', 'platform.c', 'gpio_pad.c', 'sdmmc.c', 'capture.c', 'adc_calibration.c', 'rmt.c', 'rmt_port.c', 'flash.c', 'flash_port.c', 'fuses.c', 'peripheral.c', 'peripheral_port.c')]
+    # Verify the download-mode windows against the actual target SDK headers.
+    (ilo, ihi), (dlo, dhi), alias = WINDOWS[target]
+    checks = out / 'ram_checks.c'
+    checks.write_text(f"""#include "soc/soc.h"
+_Static_assert({ilo:#x} >= SOC_IRAM_LOW && {ihi:#x} <= SOC_IRAM_HIGH, "invalid IRAM");
+_Static_assert({dlo:#x} >= SOC_DRAM_LOW && {dhi:#x} <= SOC_DRAM_HIGH, "invalid DRAM");
+#ifdef SOC_DIRAM_INVERTED
+_Static_assert({ihi:#x} <= SOC_DIRAM_IRAM_LOW && {dhi:#x} <= SOC_DIRAM_DRAM_LOW, "inverted SRAM");
+#else
+_Static_assert({ilo:#x} >= SOC_DIRAM_IRAM_LOW && {ihi:#x} <= SOC_DIRAM_IRAM_HIGH, "invalid shared IRAM");
+_Static_assert({alias or 0:#x} == SOC_DIRAM_IRAM_LOW - SOC_DIRAM_DRAM_LOW, "invalid SRAM alias");
+#endif
+#ifdef SOC_DIRAM_ROM_RESERVE_HIGH
+_Static_assert({ilo:#x} >= SOC_DIRAM_ROM_RESERVE_HIGH && {dlo:#x} >= SOC_DIRAM_ROM_RESERVE_HIGH, "ROM RAM");
+#endif
+""")
+    sources.append(checks)
     if target == 'esp32':
         sources += [components / 'soc/esp32/dport_access.c']
         # IDF replaces the original ESP32 ROM flash routines (including an
@@ -103,9 +123,16 @@ ASSERT(SIZEOF(.data) + SIZEOF(.bss) + SIZEOF(.dma) + SIZEOF(.stack) <= {data_bud
     run([prefix + "gcc", *flags, *sources, "-o", elf, "-lgcc"])
     from elftools.elf.elffile import ELFFile
     with elf.open("rb") as stream:
-        for section in ELFFile(stream).iter_sections():
+        image = ELFFile(stream)
+        for section in image.iter_sections():
             if section["sh_flags"] & 2 and section["sh_size"] and section.name not in (".text", ".data", ".bss", ".dma", ".stack"):
                 raise SystemExit(f"Unexpected allocated section {section.name}; refusing RAM manifest")
+        for name, origin in ((".text", text), (".data", data)):
+            if image.get_section_by_name(name)["sh_addr"] != origin:
+                raise SystemExit(f"{target}: {name} is not linked at its upload address")
+        stack_section = image.get_section_by_name(".stack")
+        if stack_section["sh_size"] != stack or stack_section["sh_addr"] % 16:
+            raise SystemExit(f"{target}: invalid stack")
     # Only these two sections are loadable. BSS/stack are reserved, not uploaded.
     segments = []
     for section, address in ((".text", text), (".data", data)):
@@ -118,6 +145,12 @@ ASSERT(SIZEOF(.data) + SIZEOF(.bss) + SIZEOF(.dma) + SIZEOF(.stack) <= {data_bud
             segments.append({"address": address, "data": base64.b64encode(payload).decode(), "length": len(payload), "sha256": hashlib.sha256(payload).hexdigest()})
     symbols = subprocess.check_output([prefix + "nm", "-n", str(elf)], text=True)
     symbol_values = {line.split()[2]: int(line.split()[0], 16) for line in symbols.splitlines() if len(line.split()) == 3}
+    used = symbol_values["_stack_top"] - data
+    if (len(segments) != 2 or segments[0]["length"] > text_budget or
+            not segments[1]["length"] + stack <= used <= data_budget or
+            used + data != stack_section["sh_addr"] + stack or
+            not text <= symbol_values["_start"] < text + segments[0]["length"]):
+        raise SystemExit(f"{target}: invalid padded upload or run-time footprint")
     manifest = {"format": "esp-io-ram-stub-v1", "chip": target, "protocolMajor": spec["version"]["major"], "entry": symbol_values["_start"], "ramOnly": True, "requiresRom": True, "buildVersion": spec["buildVersion"], "idfVersion": "6.1", "ram": {"textStart": text, "textBudget": text_budget, "dataStart": data, "dataBudget": data_budget, "stackBytes": stack, "dataUsed": symbol_values["_stack_top"] - data}, "segments": segments}
     (ROOT / target / "stub.json").write_text(json.dumps(manifest, indent=2) + "\n")
     run([prefix + "size", elf])

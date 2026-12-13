@@ -215,6 +215,24 @@
                     identity: controller?.transport.identity || null
                 },
                 gpios, interfaces,
+                scanPins() {
+                    const defaults = new Set(ctx.scanDefaults?.() || []);
+                    return api.esp.pins.map(id => {
+                        const pin = chip.pins.find(p => p.id === id);
+                        const owner = controller?.pinOwners.get(id) || manager.claims.get(id);
+                        const available = !!pin?.output && pin.mux != null && !owner && (!controller || controller.pins.has(id));
+                        return { id, available, selected: available && !pin.reserved && (controller ? defaults.has(id) : true),
+                            reserved: pin?.reserved || '', owner, note: board.notes?.[id] || '' };
+                    });
+                },
+                scanI2C(ids, options = {}) {
+                    signal.throwIfAborted();
+                    if (!controller || controller !== ctx.controller()) throw new Error('Neu verbinden.');
+                    const free = new Set(api.scanPins().filter(p => p.available).map(p => p.id));
+                    if (ids.some(id => !free.has(id))) throw new Error('GPIO nicht verfügbar.');
+                    const scanner = new root.ESPIO.I2CDiscovery(controller), scanOptions = { ...options, signal: options.signal || signal };
+                    return options.adaptive ? scanner.discoverRoles(ids, scanOptions) : scanner.scan(ids, scanOptions);
+                },
                 rmtOutput: {
                     current: () => ctx.hosts.rmt?.(),
                     pins() {

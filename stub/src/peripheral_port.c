@@ -88,7 +88,7 @@ void hw_i2c_config(unsigned port, unsigned speed) {
     i2c_ll_enable_controller_clock(hw, true);
     i2c_ll_set_source_clk(hw, I2C_SOURCE);
     i2c_ll_set_mode(hw, I2C_BUS_MODE_MASTER);
-    i2c_ll_enable_pins_open_drain(hw, true); hw->ctr.scl_force_out = 0; /* drive SCL actively; weak pull-up is too slow for clock edges */
+    i2c_ll_enable_pins_open_drain(hw, true);
     i2c_ll_enable_arbitration(hw, false);
     i2c_ll_master_rx_full_ack_level(hw, false);
     i2c_ll_set_data_mode(hw, I2C_DATA_MODE_MSB_FIRST, I2C_DATA_MODE_MSB_FIRST);
@@ -201,7 +201,11 @@ uint32_t hw_pwm_clock(void) {
 #endif
 }
 void hw_pwm_info(unsigned channel, uint32_t v[8]) {
+#ifdef STUB_LEGACY_LEDC
+    v[0] = ledc_periph_signal[LEDC_LOW_SPEED_MODE].sig_out0_idx + channel;
+#else
     v[0] = ledc_periph_signal[0].speed_mode[LEDC_LOW_SPEED_MODE].sig_out_idx[channel];
+#endif
     v[1] = hw_pwm_count(); v[2] = hw_pwm_timers(); v[3] = hw_pwm_max_bits(); v[4] = 0x3ffff;
     v[5] = v[6] = v[7] = 0;
 }
@@ -228,8 +232,13 @@ void hw_pwm_update(unsigned channel, unsigned duty) {
 }
 void hw_pwm_config(unsigned channel, unsigned timer, unsigned divider, unsigned bits, unsigned duty, bool reset_timer, bool first) {
     if (first) {
+#ifdef STUB_LEGACY_LEDC
+        ledc_ll_enable_bus_clock(true); ledc_ll_enable_reset_reg(true); ledc_ll_enable_reset_reg(false);
+        ledc_ll_enable_clock(&LEDC, true);
+#else
         ledc_ll_enable_bus_clock(0, true); ledc_ll_reset_register(0);
         ledc_ll_enable_clock(0, true);
+#endif
 #if SOC_LEDC_SUPPORT_XTAL_CLOCK
         ledc_ll_set_slow_clk_sel(&LEDC, LEDC_SLOW_CLK_XTAL);
 #else
@@ -258,5 +267,28 @@ void hw_pwm_release(unsigned channel, unsigned timer, bool last_timer, bool last
     ledc_ll_set_sig_out_en(&LEDC, LEDC_LOW_SPEED_MODE, channel, false);
     ledc_ll_ls_channel_update(&LEDC, LEDC_LOW_SPEED_MODE, channel);
     if (last_timer) { ledc_ll_timer_pause(&LEDC, LEDC_LOW_SPEED_MODE, timer); ledc_ll_enable_timer_power(&LEDC, LEDC_LOW_SPEED_MODE, timer, false); }
+#ifdef STUB_LEGACY_LEDC
+    if (last) { ledc_ll_enable_clock(&LEDC, false); ledc_ll_enable_bus_clock(false); }
+#else
     if (last) { ledc_ll_enable_clock(0, false); ledc_ll_enable_bus_clock(0, false); }
+#endif
+}
+
+/* Only change the selected GPIO latches. The host leases the mux, enables
+ * open drain and releases all lines before requesting a discovery sweep. */
+uint64_t hw_discovery_mask(void) { return SOC_GPIO_VALID_OUTPUT_GPIO_MASK; }
+uint64_t hw_discovery_read(void) {
+    uint64_t value = REG_READ(GPIO_IN_REG);
+#ifdef GPIO_IN1_REG
+    value |= (uint64_t)REG_READ(GPIO_IN1_REG) << 32;
+#endif
+    return value;
+}
+void hw_discovery_drive(uint64_t mask, bool release) {
+    if (release) REG_WRITE(GPIO_OUT_W1TS_REG, (uint32_t)mask);
+    else REG_WRITE(GPIO_OUT_W1TC_REG, (uint32_t)mask);
+#ifdef GPIO_OUT1_W1TS_REG
+    if (release) REG_WRITE(GPIO_OUT1_W1TS_REG, (uint32_t)(mask >> 32));
+    else REG_WRITE(GPIO_OUT1_W1TC_REG, (uint32_t)(mask >> 32));
+#endif
 }

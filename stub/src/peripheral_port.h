@@ -31,3 +31,7 @@ bool hw_pwm_ready(unsigned channel);
 void hw_pwm_config(unsigned channel, unsigned timer, unsigned divider, unsigned bits, unsigned duty, bool reset_timer, bool first);
 void hw_pwm_update(unsigned channel, unsigned duty);
 void hw_pwm_release(unsigned channel, unsigned timer, bool last_timer, bool last);
+
+uint64_t hw_discovery_mask(void);
+uint64_t hw_discovery_read(void);
+void hw_discovery_drive(uint64_t mask, bool release);

@@ -73,10 +73,16 @@ test('GPIO default initialization keeps the output driver disabled and sets inpu
         await controller.initialize(requested);
         const pins = requested;
         assert.equal(controller.pins.size, pins.length);
-        assert.ok([...controller.pins.values()].every(pin => pin.mode === 'input' && pin.level === null));
+        assert.ok([...controller.pins.values()].every(pin => pin.level === null));
         for (const bank of chip.gpio.banks) assert.ok(!transport.writes.some(write => write.address === bank.enableSet));
         for (const id of pins) {
             const desc = chip.pins.find(pin => pin.id === id);
+            if (desc.psram) {
+                assert.equal(controller.pins.get(id).mode, 'observe');
+                assert.ok(!transport.writes.some(write => write.address === desc.mux || write.address === chip.gpio.matrix + id * 4));
+                continue;
+            }
+            assert.equal(controller.pins.get(id).mode, 'input');
             const mux = transport.registers.get(desc.mux);
             assert.equal(mux & chip.gpio.muxMask, chip.gpio.muxGPIO);
             assert.equal((transport.registers.get(chip.gpio.matrix + id * 4) || 0) & chip.gpio.matrixMask, chip.gpio.matrixGPIO);

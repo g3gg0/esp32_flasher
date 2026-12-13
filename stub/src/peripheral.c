@@ -19,9 +19,93 @@ static int i2c_wait(unsigned port, unsigned last, io_deadline_t d) {
     do { event = hw_i2c_poll(port, last); if (event) return event; } while (!expired(d));
     return -(int)RPC_PERIPHERALERRORS_TIMEOUT;
 }
+/* Parallel open-drain clock and data lanes. The ninth clock is sampled
+ * with SDA released. Reject lines that do not track the address or STOP. */
+static bool discovery_high(uint64_t clock, unsigned half, io_deadline_t d) {
+    hw_discovery_drive(clock, true);
+    while ((hw_discovery_read() & clock) != clock) if (expired(d)) return false;
+    // Start the high time only after the actual pin rises (RC / stretch).
+    platform_delay(half);
+    return (hw_discovery_read() & clock) == clock;
+}
+static unsigned discover(const rpc_peripheral_command_t *q, bool group) {
+    unsigned pin = q->args[0], first = q->args[3], count = q->args[4];
+    uint64_t data = q->args[1] | ((uint64_t)q->args[2] << 32);
+    if ((!group && pin >= 64) || !data || first < 3 || !count || count > 8 || first > 0x78 - count)
+        return fail(RPC_STATUS_BAD_ARGUMENT, RPC_PERIPHERALERRORS_BAD_TRANSFER);
+    uint64_t clock = group ? pin | ((uint64_t)q->args[6] << 32) : 1ULL << pin;
+    if (!clock || (clock & data) || ((clock | data) & ~hw_discovery_mask()))
+        return fail(RPC_STATUS_BAD_ARGUMENT, RPC_PERIPHERALERRORS_BAD_TRANSFER);
+    // Slow profile for isolated pair sweeps. Never drive either line high.
+    const unsigned half = q->args[5] == 1 ? 20 : 8;
+    io_deadline_t d = deadline(q->timeout_us);
+    hw_discovery_drive(clock | data, true);
+    platform_delay(half * 3);
+    uint64_t idle = hw_discovery_read();
+    // Give a temporarily busy bus a bounded chance to return to idle.
+    for (unsigned retry = 0; retry < 20 && ((idle & clock) != clock || !(idle & data)); ++retry) {
+        if (expired(d)) goto timeout;
+        platform_delay(50);
+        idle = hw_discovery_read();
+    }
+    data &= idle;
+    if ((idle & clock) != clock || !data) return 0;
+    packet.reply.values[0] = (uint32_t)data;
+    packet.reply.values[1] = (uint32_t)(data >> 32);
+    for (unsigned n = 0; n < count; ++n) {
+        uint64_t valid = data & hw_discovery_read();
+        hw_discovery_drive(data, false);  /* START */
+        platform_delay(half);
+        for (unsigned bit = 128; bit; bit >>= 1) {
+            hw_discovery_drive(clock, false);
+            platform_delay(2);
+            bool high = ((first + n) << 1) & bit;
+            hw_discovery_drive(data, high);
+            platform_delay(half);
+            // A late SDA rise after SCL would turn a data bit into STOP.
+            if (high && (hw_discovery_read() & valid) != valid) platform_delay(half);
+            if (!discovery_high(clock, half, d)) goto timeout;
+            uint64_t levels = hw_discovery_read();
+            valid &= high ? levels : ~levels;
+        }
+        hw_discovery_drive(clock, false);
+        platform_delay(2);
+        hw_discovery_drive(data, true);
+        platform_delay(half);
+        // Sample across the ninth high interval, tolerating one bad sample.
+        const unsigned sample = half / 3;
+        if (!discovery_high(clock, sample, d)) goto timeout;
+        uint64_t a = hw_discovery_read();
+        platform_delay(sample);
+        uint64_t b = hw_discovery_read();
+        platform_delay(half - 2 * sample);
+        uint64_t c = hw_discovery_read();
+        if ((a & b & c & clock) != clock) goto timeout;
+        uint64_t ack = valid & ~((a & b) | (a & c) | (b & c));
+        hw_discovery_drive(clock, false);
+        platform_delay(2);
+        hw_discovery_drive(data, false);
+        platform_delay(half);
+        if (!discovery_high(clock, half, d)) goto timeout;
+        hw_discovery_drive(data, true); /* STOP, including NACK */
+        platform_delay(half * 2);
+        ack &= hw_discovery_read();
+        for (unsigned i = 0; i < 8; ++i) {
+            packet.data[n*8+i] = (uint8_t)ack;
+            ack >>= 8;
+        }
+        if (expired(d)) goto timeout;
+    }
+    return count * 8;
+timeout:
+    hw_discovery_drive(clock | data, true);
+    return io_fail(RPC_PERIPHERALERRORS_TIMEOUT);
+}
 static unsigned i2c(const rpc_peripheral_command_t *q, const uint8_t *data, unsigned length) {
     unsigned port = q->port;
     if (port >= hw_i2c_count() || port >= 2) return fail(RPC_STATUS_BAD_ARGUMENT, RPC_PERIPHERALERRORS_BAD_PORT);
+    if (q->operation == RPC_OPERATIONS_I2C_DISCOVER || q->operation == RPC_OPERATIONS_I2C_DISCOVER_GROUP)
+        return length ? fail(RPC_STATUS_BAD_LENGTH, 0) : discover(q, q->operation == RPC_OPERATIONS_I2C_DISCOVER_GROUP);
     if (q->operation == RPC_OPERATIONS_INFO) {
         uint32_t values[8]; hw_i2c_info(port, values);
         for (unsigned i = 0; i < 8; ++i) packet.reply.values[i] = values[i];
@@ -150,7 +234,7 @@ static unsigned pwm(const rpc_peripheral_command_t *q, unsigned length) {
     packet.reply.actual_hz = timers[t].hz; packet.reply.values[0] = duty; packet.reply.values[1] = timers[t].bits; packet.reply.values[2] = t;
     return 0;
 }
-uint32_t rpc_peripheral_capabilities(void) { return (1u << RPC_CAPABILITIES_I2C) | (1u << RPC_CAPABILITIES_SPI) | (1u << RPC_CAPABILITIES_PWM); }
+uint32_t rpc_peripheral_capabilities(void) { return (1u << RPC_CAPABILITIES_I2C_DISCOVER_GROUP) | (1u << RPC_CAPABILITIES_I2C_DISCOVER) | (1u << RPC_CAPABILITIES_I2C) | (1u << RPC_CAPABILITIES_SPI) | (1u << RPC_CAPABILITIES_PWM); }
 int rpc_peripheral_handle(const rpc_header_t *request, uint32_t length) {
     const uint8_t *magic = request->magic;
     bool is_i2c = magic[0] == 'I' && magic[1] == '2' && magic[2] == 'C' && magic[3] == 'C';

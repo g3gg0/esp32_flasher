@@ -4,6 +4,7 @@
     const KIND_NAMES = { i2c: 'I²C', spi: 'SPI', rmt: 'RMT', pwm: 'PWM' };
     const EXAMPLES = [
         { file: 'extensions/ws2812.js', name: 'WS2812 / SK6812', detail: 'RMT · RGB / RGBW' },
+        { file: 'extensions/i2c-scanner.js', name: 'I²C Scanner', detail: 'GPIO · Busse & Geräte' },
         { file: 'extensions/i2c-analyzer.js', name: 'I²C Analyzer', detail: 'Scan · Registermap' },
         { file: 'extensions/lattice-machxo2.js', name: 'Lattice MachXO2', detail: 'I²C / SPI · FPGA' },
         { file: 'extensions/gpio-blink.js', name: 'GPIO Blink', detail: 'GPIO · LED' }

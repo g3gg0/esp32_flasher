@@ -38,14 +38,24 @@ test('register scan records NACK and device timeout then continues to later regi
     assert.deepEqual([...rows[4].read], [101]);
 });
 
-test('address scan skips device errors but preserves fatal connection errors', async () => {
+test('address scan skips only NACK and stops on timeout, bus or connection errors', async () => {
     const { RPCI2CHost } = require('../peripheral.js'), host = new RPCI2CHost({ transport: {} });
+    const { status, peripheralErrors } = require('../../stub/protocol.js');
     const errors = [], progress = [];
-    host.transfer = async address => { if (address !== 24) throw Object.assign(new Error('NACK'), { response: { status: 5 } }); };
+    const nack = Object.assign(new Error('NACK'), { response: { status: status.IO_ERROR, error: peripheralErrors.NACK } });
+    host.transfer = async address => { if (address !== 24) throw nack; };
     assert.deepEqual(await host.scan({ onError: a => errors.push(a), onProgress: a => progress.push(a) }), [24]);
     assert.equal(progress.length, 117); assert.equal(errors.length, 116); assert.equal(progress.at(-1), 119);
-    host.transfer = async () => { throw new Error('serial disconnected'); };
-    await assert.rejects(host.scan(), /disconnected/);
+    for (const failure of [
+        Object.assign(new Error('timeout'), { response: { status: status.TIMEOUT, error: peripheralErrors.TIMEOUT } }),
+        Object.assign(new Error('bus error'), { response: { status: status.IO_ERROR, error: peripheralErrors.BUS } }),
+        new Error('serial disconnected'),
+    ]) {
+        const visited = [];
+        host.transfer = async address => { visited.push(address); throw address === 3 ? nack : failure; };
+        await assert.rejects(host.scan(), error => error === failure);
+        assert.deepEqual(visited, [3, 4]);
+    }
 });
 test('register scan also uses the existing legacy P4 I2C backend', async () => {
     const chips = require('../configs/chips.js');
@@ -57,4 +67,33 @@ test('register scan also uses the existing legacy P4 I2C backend', async () => {
     await scanI2CRegisters(host, 0x18, { bits: 8, start: '0', end: '2', readLength: 2 }, { onRow: row => rows.push(row) });
     assert.equal(rows.length, 3); assert.ok(rows.every(row => row.read.length === 2));
     await host.close(); assert.equal(c.pinOwners.size, 0); await c.close();
+});
+
+test('sensor profiles share address hints and require complete IDs, including vendor and revision masks', async () => {
+    const { i2cSensorProfiles, i2cAddressHints, checkSensorId } = require('../i2c-registers.js');
+    assert.ok(i2cSensorProfiles.length >= 28);
+    for (const device of i2cSensorProfiles) {
+        for (const address of device.addresses) assert.ok(i2cAddressHints[address].includes(device.name), device.name);
+        const ids = new Map(device.checks);
+        const read = async (reg, width) => {
+            assert.ok(device.regs[reg]);
+            const value = ids.get(reg);
+            return width === 1 ? Uint8Array.of(value) : Uint8Array.of(value >> 8, value);
+        };
+        assert.ok((await checkSensorId(device, read)).startsWith(device.name));
+        assert.equal(await checkSensorId(device, async () => new Uint8Array()), '');
+        for (const [reg, value, mask = 0xFFFF] of device.checks) {
+            ids.set(reg, value ^ (mask & -mask));
+            assert.equal(await checkSensorId(device, read), '', device.name);
+            ids.set(reg, value);
+        }
+    }
+    const match = async (name, words) => checkSensorId(i2cSensorProfiles.find(d => d.name === name),
+        async reg => Uint8Array.of(words[reg] >> 8, words[reg]));
+    assert.match(await match('MCP9808', { 6: 0x54, 7: 0x0402 }), /MCP9808/);
+    assert.match(await match('INA260', { 254: 0x5449, 255: 0x2271 }), /INA260/);
+    assert.equal(await match('INA260', { 254: 0x5449, 255: 0x2260 }), '');
+    assert.match(i2cAddressHints[0x40], /Si7021/);
+    assert.match(i2cAddressHints[0x40], /HDC1080/);
+    assert.match(i2cAddressHints[0x29], /VL53L0X/);
 });

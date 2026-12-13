@@ -39,6 +39,28 @@ Beim Stoppen/Entladen werden Blöcke entfernt und belegte GPIOs wieder auf Einga
 
 `gpio-blink.js`, `i2c-analyzer.js` (Scan, Registermap), `lattice-machxo2.js` (MachXO2 wahlweise per I²C oder Slave-SPI; Config-Flash programmieren, SRAM-Laden nur I²C und experimentell), `ws2812.js` (WS2812/SK6812 3ch/4ch über RMT). Beispiele werden per HTTP geladen (nicht über `file://`).
 
+### I²C Scanner
+
+`i2c-scanner.js` sucht direkt auf GPIOs. Ein vorkonfigurierter I²C-Port ist dafür nicht nötig. Aktive Ports behalten ihre Pins. Die Vorauswahl entspricht „Alle verfügbaren GPIOs“ im Usage-Scan, eingeschränkt auf freie, ausgangsfähige Pins. Reservierte Ausgänge sind nur einzeln zuschaltbar. Der Test schaltet Leitungen aktiv und kann z. B. Reset, Flash oder die USB-Verbindung beeinflussen.
+
+Mit dem aktuellen RAM-Stub und digitaler GPIO-Messung prüft „Busse suchen“ jeden gewählten Pin als SCL. Die übrigen Pins senden dieselbe Schreibadresse parallel per Open Drain. Der Scanner prüft 0x03–0x77 ohne Nutzdaten und bestätigt jedes ACK separat auf dem jeweiligen Paar. Anschließend stellt der Scanner die Pinregister wieder her, wartet 250 ms und prüft auf jedem Paar mit mindestens einem ACK erneut alle 117 Adressen mit langsamerem GPIO-Takt. Das gilt auch bei fehlgeschlagener Einzelbestätigung. Bei N Pins und K Kandidaten sind das im Normalfall 117 × (N + K) Adressversuche zuzüglich Einzelbestätigungen.
+
+**Adaptiv** ersetzt Bisect und benötigt einen RAM-Stub mit `I2C_DISCOVER_GROUP`. Für 4–20 ausdrücklich freigegebene GPIOs sucht der Modus mit parallelen SCL- und SDA-Gruppen und statischen LOW/HIGH-Gruppen. Jede Testkonfiguration prüft Adressen von `0x03` bis `0x77`, sofern die Leitung benutzbar ist. Nach einem reproduzierbaren, eindeutigen SDA-ACK verkleinert die Suche die SCL-Gruppe und identifiziert bis zu zwei erforderliche Steuerleitungen, indem sie Gruppen relativ zur funktionierenden Einstellung invertiert. Gefundene Steuerleitungen bleiben während weiterer Tests auf dem aktiven Pegel. Ihre Reihenfolge hat keine Bedeutung.
+
+Open Drain zieht LOW aktiv; für HIGH wird der Pin mit Pull-up freigegeben. Die Suche setzt keine gerätespezifischen Reset- oder Einschaltfolgen voraus. Ein gehaltenes Signal, mehrere antwortende SDA-Leitungen oder nicht reproduzierbare Antworten können eine eindeutige Zuordnung verhindern. Der Scanner meldet diese Fälle ausdrücklich und stellt die Pinregister auch bei Abbruch wieder her.
+
+Abbrechen beendet den Scan nach dem laufenden Paket. Der Hardware-Scan bleibt separat im I²C-Block verfügbar.
+
+Die Liste gruppiert bestätigte Adressen nach SCL und SDA. Modellnamen sind Adresshinweise. Gleich adressierte Geräte am selben Bus sind nicht unterscheidbar. Dauerhaft niedrige Leitungen, Schaltungen mit Multiplexern und Geräte ohne Antwort auf Schreibadressen können unentdeckt bleiben. Für die weitere Untersuchung kann man ein gefundenes Paar im I²C-Block aktivieren und im I²C Analyzer prüfen.
+
+### Sensorerkennung im I²C Analyzer
+
+GPIO-Scanner, Port-Scan und Analyzer verwenden die Adresshinweise aus `i2c-registers.js`. Die Spalte „Mögliche Geräte“ enthält Beispiele für die jeweilige Adresse. Der Analyzer prüft zusätzlich Registersignaturen und nennt die gelesenen IDs. Teilen sich Modelle dieselbe Kennung, bleibt die Modellgruppe sichtbar. Einige ältere Profile nutzen Plausibilitätsprüfungen, die in der Trefferzeile beschrieben sind.
+
+Bei genau einem Treffer wählt „Automatisch“ dessen Registerkarte. Für die neuen Profile lesen leere Start- und Endfelder die benannten Register. Für einen eigenen Bereich beide Grenzen in Hex eintragen. Ohne eindeutige Zuordnung lässt sich die Registerkarte manuell wählen.
+
+Ein neues Sensorprofil in `i2cSensorProfiles` ergänzt auch die Adresshinweise. Die Prüfliste enthält pro Register Adresse, erwarteten Wert und optional eine Maske. Die Breite 2 steht für MSB zuerst. Beispiele für die verwendeten Kennungen sind [MCP9808](https://ww1.microchip.com/downloads/en/DeviceDoc/25095A.pdf), [OPT3001](https://www.ti.com/lit/ds/symlink/opt3001.pdf), [INA260](https://www.ti.com/lit/ds/symlink/ina260.pdf) und [BMP390](https://www.bosch-sensortec.com/media/boschsensortec/downloads/datasheets/bst-bmp390-ds002.pdf).
+
 ### WS2812 / SK6812
 
 Ein Klick öffnet den Editor. Ohne RMT ist die Farbvorschau lokal. Mit RMT aktiviert die GPIO-Auswahl den gemeinsamen TX-Kanal mit 20 MHz und Ruhepegel LOW. Beim Wechsel wird der alte GPIO freigegeben. Eine laufende Animation wechselt mit dem nächsten Bild, ein statisches Bild lässt sich mit „Senden“ erneut ausgeben. Der bisherige Streifen behält seine letzte Farbe. Bei Bedarf vorher „Alle aus“ senden. Der Ausgang bleibt nach dem Stoppen im RMT-Block verfügbar und lässt sich dort freigeben.

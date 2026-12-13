@@ -25,7 +25,7 @@
     // width 1: byte registers, burst reads; width 2: 16-bit big-endian pointer registers.
     const DEVICES = [
         {
-            name: 'BME280 / BMP280', addresses: [0x76, 0x77], id: { reg: 0xD0, values: { 0x60: 'BME280', 0x58: 'BMP280', 0x56: 'BMP280 (Muster)', 0x57: 'BMP280 (Muster)', 0x61: 'BME680' } }, range: [0x88, 0xFF],
+            name: 'BME280 / BMP280', addresses: [0x76, 0x77], id: { reg: 0xD0, values: { 0x60: 'BME280', 0x58: 'BMP280', 0x56: 'BMP280 (Muster)', 0x57: 'BMP280 (Muster)' } }, range: [0x88, 0xFF],
             regs: { 0xD0: 'id', 0xE0: 'reset', 0xF2: 'ctrl_hum', 0xF3: 'status', 0xF4: 'ctrl_meas', 0xF5: 'config', 0xF7: 'press_msb', 0xF8: 'press_lsb', 0xF9: 'press_xlsb', 0xFA: 'temp_msb', 0xFB: 'temp_lsb', 0xFC: 'temp_xlsb', 0xFD: 'hum_msb', 0xFE: 'hum_lsb', 0xE1: 'calib26 (H2 lsb)' },
             decode: { 0xF2: v => bits(v, [2, 0, 'osrs_h']), 0xF3: v => bits(v, [3, 3, 'measuring'], [0, 0, 'im_update']), 0xF4: v => bits(v, [7, 5, 'osrs_t'], [4, 2, 'osrs_p'], [1, 0, 'mode', { 0: 'sleep', 1: 'forced', 2: 'forced', 3: 'normal' }]), 0xF5: v => bits(v, [7, 5, 't_sb'], [4, 2, 'filter'], [0, 0, 'spi3w_en']) }
         },
@@ -48,13 +48,13 @@
         },
         {
             name: 'INA226', addresses: Array.from({ length: 16 }, (_, i) => 0x40 + i), width: 2, range: [0x00, 0x08], extra: [0xFE, 0xFF],
-            id: { probe: async read => { const [hi, lo] = await read(0xFE, 2); return (hi << 8 | lo) === 0x5449 ? 'INA226 / INA23x (TI)' : ''; } },
+            checks: [[0xFE, 0x5449], [0xFF, 0x2260, 0xFFF0]],
             regs: { 0x00: 'Configuration', 0x01: 'Shunt voltage', 0x02: 'Bus voltage', 0x03: 'Power', 0x04: 'Current', 0x05: 'Calibration', 0x06: 'Mask/Enable', 0x07: 'Alert limit', 0xFE: 'Manufacturer ID', 0xFF: 'Die ID' },
             decode: { 0x01: v => `${((v << 16) >> 16) * 2.5} µV`, 0x02: v => `${v * 1.25} mV` }
         },
         {
             name: 'TMP117', addresses: [0x48, 0x49, 0x4A, 0x4B], width: 2, range: [0x00, 0x08], extra: [0x0F],
-            id: { probe: async read => { const [hi, lo] = await read(0x0F, 2); return (hi << 8 | lo) === 0x0117 ? 'TMP117' : ''; } },
+            checks: [[0x0F, 0x0117, 0x0FFF]],
             regs: { 0x00: 'Temp_Result', 0x01: 'Configuration', 0x02: 'THigh_Limit', 0x03: 'TLow_Limit', 0x04: 'EEPROM_UL', 0x05: 'EEPROM1', 0x06: 'EEPROM2', 0x07: 'Temp_Offset', 0x08: 'EEPROM3', 0x0F: 'Device_ID' },
             decode: { 0x00: v => `${(((v << 16) >> 16) * 0.0078125).toFixed(3)} °C` }
         },
@@ -174,17 +174,13 @@
             regs: {}, commandOnly: true
         }
     ];
-    // Devices without readable registers: guessed from the address only.
-    const ADDRESS_HINTS = {
-        0x3C: 'SSD1306/SH1106 OLED', 0x3D: 'SSD1306/SH1106 OLED', 0x23: 'BH1750', 0x5C: 'BH1750 (ADDR=H)', 0x38: 'AHT10/AHT20 · FT6x36 · PCF8574A', 0x44: 'SHT3x / OPT3001', 0x45: 'SHT3x', 0x39: 'APDS-9960 / TSL2561', 0x1E: 'HMC5883L / LIS3MDL', 0x0C: 'AK8963 (MPU-9250)',
-        0x57: 'EEPROM 24Cxx / MAX3010x', 0x50: 'EEPROM 24Cxx', 0x51: 'EEPROM 24Cxx / PCF8563', 0x20: 'PCF8574 / MCP23017', 0x27: 'PCF8574 LCD', 0x5A: 'MLX90614 / CCS811', 0x60: 'MCP4725 / Si5351', 0x62: 'SCD4x', 0x6A: 'LSM6DS3 / BQ25895 / QMI8658', 0x6B: 'LSM6DS3 / BQ25895 / QMI8658', 0x1D: 'ADXL345 / LIS3DH', 0x53: 'ADXL345', 0x18: 'LIS3DH / MCP9808', 0x36: 'MAX17048 / AS5600', 0x34: 'AXP192 / AXP2101'
-    };
+    DEVICES.push(...(globalThis.ESPIO?.i2cSensorProfiles || []));
     const knownCandidates = address => DEVICES.filter(device => device.addresses.includes(address));
 
     module.exports = {
         id: 'i2c-analyzer',
         name: 'I²C Analyzer',
-        version: '1.0',
+        version: '1.1',
         description: 'Bus-Scan, Geräteerkennung per ID-Register und Registermap mit Klartextnamen und Bitfeld-Dekodierung.',
         interfaces: [{ id: 'bus', kinds: ['i2c'], label: 'I²C-Bus' }],
         async load(api) {
@@ -196,12 +192,33 @@
             const scan = api.ui.block('Bus-Scan');
             const scanRow = scan.row(), scanTable = scan.table(['Adresse', 'Dez', 'Erkannt', 'Mögliche Geräte']), scanProgress = scan.text('');
             const identify = async address => {
-                const result = [];
-                for (const device of knownCandidates(address)) {
+                const candidates = knownCandidates(address), result = [], cache = new Map();
+                const read = (reg, count) => {
+                    const key = reg + ':' + count;
+                    if (!cache.has(key)) cache.set(key, read8(address, reg, count));
+                    return cache.get(key);
+                };
+                // Prefer fixed IDs to reset defaults, plausibility checks and command probes.
+                for (const device of candidates.filter(d => d.checks || d.id?.values)) {
+                    api.signal.throwIfAborted();
                     try {
-                        if (device.id?.probe) { const text = await device.id.probe((reg, count) => read8(address, reg, count), address, host); if (text) result.push({ device, text }); }
-                        else if (device.id) { const [value] = await read8(address, device.id.reg, 1); const text = device.id.values[value]; if (text) result.push({ device, text: `${text} (ID 0x${hex2(value)})` }); }
-                    } catch { /* NACK or bus error: not this device */ }
+                        if (device.checks) {
+                            const text = await globalThis.ESPIO.checkSensorId(device, read);
+                            if (text) result.push({ device, text });
+                        } else {
+                            const [value] = await read(device.id.reg, 1), name = device.id.values[value];
+                            if (name) result.push({ device, text: `${name} (ID 0x${hex2(value)})` });
+                        }
+                    } catch { /* Not every candidate supports this register. */ }
+                }
+                if (result.length) return result;
+                for (const device of candidates.filter(d => d.id?.probe)) {
+                    api.signal.throwIfAborted();
+                    if (device.commandOnly && result.length) continue;
+                    try {
+                        const text = await device.id.probe(read, address, host);
+                        if (text) result.push({ device, text });
+                    } catch { /* NACK or unsupported command. */ }
                 }
                 return result;
             };
@@ -213,7 +230,7 @@
                 for (const address of addresses) {
                     const identified = await identify(address);
                     found.set(address, identified);
-                    rows.push([`0x${hex2(address)}`, address, identified.map(item => item.text).join(' | ') || '—', ADDRESS_HINTS[address] || knownCandidates(address).map(d => d.name).join(' / ') || '—']);
+                    rows.push([`0x${hex2(address)}`, address, identified.map(item => item.text).join(' | ') || '—', globalThis.ESPIO?.i2cAddressHints?.[address] || knownCandidates(address).map(d => d.name).join(' / ') || '—']);
                 }
                 scanTable.set(rows);
                 scanProgress.textContent = `${addresses.length} Gerät(e) gefunden.`;
@@ -225,7 +242,7 @@
             const controls = dump.row();
             const addressField = controls.field('Adresse', { options: [['', 'zuerst scannen …']] });
             const deviceField = controls.field('Registerkarte', { options: [['auto', 'Automatisch']].concat(DEVICES.map((d, i) => [String(i), d.name]), [['raw', 'Roh 0x00–0xFF']]) });
-            const startField = controls.field('Start', { value: '00', width: '60px' }), endField = controls.field('Ende', { value: 'FF', width: '60px' });
+            const startField = controls.field('Start', { placeholder: 'Auto', width: '60px' }), endField = controls.field('Ende', { placeholder: 'Auto', width: '60px' });
             const manual = dump.row(), manualAddress = manual.field('oder manuell 0x', { value: '', width: '60px' });
             const table = dump.table(['Reg', 'Hex', 'Dez', 'Bin', 'Name', 'Bedeutung']), summary = dump.text('');
             let lastDump = null;
@@ -238,16 +255,24 @@
             const currentDevice = address => {
                 if (deviceField.value === 'raw') return null;
                 if (deviceField.value !== 'auto') return DEVICES[Number(deviceField.value)];
-                return found.get(address)?.[0]?.device || knownCandidates(address)[0] || null;
+                const matches = found.get(address);
+                return matches?.length === 1 ? matches[0].device : null;
             };
-            async function readRegisters(address, device, start, end) {
+            async function readRegisters(address, device, start, end, namedOnly) {
                 const rows = [], values = new Map(), name = reg => device?.regs[reg] || '';
-                const targets = [];
-                if (device?.width === 2) { for (let reg = start; reg <= end; reg++) targets.push(reg); for (const reg of device.extra || []) if (reg > end) targets.push(reg); }
-                if (device?.width === 2) {
+                if (namedOnly || device?.width === 2) {
+                    const targets = namedOnly ? Object.keys(device.regs).map(Number) : [];
+                    if (!namedOnly) {
+                        for (let reg = start; reg <= end; reg++) targets.push(reg);
+                        for (const reg of device.extra || []) if (reg > end) targets.push(reg);
+                    }
                     for (const reg of targets) {
+                        api.signal.throwIfAborted();
                         dump.setStatus(`Lese 0x${hex2(reg)} …`);
-                        try { const [hi, lo] = await read8(address, reg, 2); values.set(reg, hi << 8 | lo); } catch { values.set(reg, null); }
+                        try {
+                            const [hi, lo] = await read8(address, reg, device.width || 1);
+                            values.set(reg, device.width === 2 ? hi << 8 | lo : hi);
+                        } catch { values.set(reg, null); }
                     }
                 } else {
                     for (let reg = start; reg <= end;) {
@@ -274,10 +299,11 @@
                 const address = currentAddress();
                 if (!Number.isInteger(address) || address < 3 || address > 0x77) throw new Error('Adresse 0x03–0x77 wählen.');
                 const device = currentDevice(address);
-                const start = deviceField.value === 'raw' || !device ? rangeText(startField.value) : (startField.value.trim() === '' ? device.range[0] : rangeText(startField.value));
-                const end = rangeText(endField.value);
+                const start = startField.value.trim() ? rangeText(startField.value) : 0;
+                const end = endField.value.trim() ? rangeText(endField.value) : 255;
                 if (end < start) throw new Error('Ende liegt vor dem Start.');
-                const { values, rows } = await readRegisters(address, device, start, Math.min(end, 0xFFFF));
+                const namedOnly = device?.checks && !startField.value.trim() && !endField.value.trim();
+                const { values, rows } = await readRegisters(address, device, start, Math.min(end, 0xFFFF), namedOnly);
                 table.set(rows);
                 lastDump = { address, device: device?.name || 'unbekannt', registers: Object.fromEntries([...values].map(([reg, v]) => [`0x${hex2(reg)}`, v === null ? null : v])) };
                 const ok = [...values.values()].filter(v => v !== null).length;

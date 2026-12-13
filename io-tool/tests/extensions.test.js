@@ -21,8 +21,8 @@ function fakeBlock() {
     return block;
 }
 
-async function fixture({ i2c = true } = {}) {
-    const chip = chips.esp32c3, model = new DemoTransport(chip), controller = new GPIOController(model, chip), operations = [], logs = [];
+async function fixture({ i2c = true, chip = chips.esp32c3 } = {}) {
+    const model = new DemoTransport(chip), controller = new GPIOController(model, chip), operations = [], logs = [];
     const pins = chip.pins.filter(p => p.output && !p.reserved).slice(0, 6).map(p => p.id);
     await controller.initialize(pins);
     const host = i2c ? { ready: true, controller, config: { port: 0, sda: pins[0], scl: pins[1] }, info: [0, 0, 0, 0, 0, 16], transfer: async () => new Uint8Array() } : null;
@@ -212,4 +212,39 @@ test('runtime RMT selector includes its own output and rejects other owners', as
     assert.deepEqual(selected, [pins[3]]);
     controller.pinOwners.clear();
     await controller.close();
+});
+
+test('scanner follows usage-scan defaults, keeping reserved GPIOs explicit and shared pins locked', async () => {
+    const { manager, controller, pins } = await fixture();
+    const reserved = controller.chip.pins.find(p => p.output && p.mux != null && p.reserved).id;
+    const ids = [...pins, reserved];
+    manager.ctx.pins = () => ids;
+    manager.ctx.scanDefaults = () => pins.slice(1);
+    controller.pins.set(reserved, controller.pins.get(pins[0]));
+    controller.pinOwners.set(pins[2], 'SPI');
+    manager.claims.set(pins[3], 'blink');
+    const entry = await manager.loadSource("module.exports={id:'scanner',name:'Scanner',load(){}}");
+    const options = entry.api.scanPins();
+    assert.deepEqual(options.filter(p => p.selected).map(p => p.id), [pins[1], ...pins.slice(4)]);
+    assert.equal(options.find(p => p.id === reserved).available, true);
+    for (const id of pins.slice(2, 4)) assert.equal(options.find(p => p.id === id).available, false);
+    await manager.stop(entry.id);
+    controller.pinOwners.clear();
+    await controller.close();
+});
+
+test('dedicated PSRAM pins start untouched and join free GPIO scan defaults', async () => {
+    for (const [name, ids, flash] of [['esp32', [16, 17], 6], ['esp32s2', [26], 27],
+        ['esp32s3', [26], 27], ['esp32c5', [15], 16], ['esp32c61', [14], 15]]) {
+        const { manager, controller } = await fixture({ chip: chips[name], i2c: false });
+        const pins = [...ids, flash];
+        await controller.initialize(pins);
+        manager.ctx.pins = () => pins;
+        manager.ctx.scanDefaults = () => pins.filter(id => !controller.descriptor(id).reserved);
+        const entry = await manager.loadSource("module.exports={id:'scanner',name:'Scanner',load(){}}");
+        assert.deepEqual(entry.api.scanPins().filter(p => p.selected).map(p => p.id), ids);
+        for (const id of pins) assert.equal(controller.pins.get(id).mode, 'observe');
+        await manager.stop(entry.id);
+        await controller.close();
+    }
 });

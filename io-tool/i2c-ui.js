@@ -65,6 +65,13 @@
             $('i2c-addresses').replaceChildren();
             for (const address of found) {
                 const button = document.createElement('button'); button.textContent = hex(address);
+                const hint = root.ESPIO.i2cAddressHints[address];
+                if (hint) {
+                    button.title = hint;
+                    const detail = document.createElement('span');
+                    detail.textContent = hint;
+                    button.append(detail);
+                }
                 button.addEventListener('click', () => { $('i2c-address').value = hex(address); }); $('i2c-addresses').append(button);
             }
         }
@@ -112,7 +119,7 @@
                         $('i2c-progress').textContent = `${ctx.session() === 'demo' ? 'SIMULATION · ' : ''}${hex(address)} · ACK · ${result.length ? 'RX ' + bytes(Array.from(result)) : 'Schreib-/Adressphase abgeschlossen'}`;
                     } else $('i2c-progress').textContent = 'I²C-Port aktiv.';
                 }
-            } catch (error) { $('i2c-progress').textContent = error.message; $('i2c-progress').className = error.name === 'AbortError' ? '' : 'error'; ctx.log('I²C:', error.message); }
+            } catch (error) { $('i2c-progress').textContent = kind === 'scan' && error.name !== 'AbortError' ? `Adressscan nicht abgeschlossen: ${error.message}` : error.message; $('i2c-progress').className = error.name === 'AbortError' ? '' : 'error'; ctx.log('I²C:', error.message); }
             finally { cancel = null; ctx.setOperation(false); render(!$('i2c-panel').hidden); }
         }
         for (const role of ['sda', 'scl']) $(`i2c-${role}`).addEventListener('change', () => { if (live() || ctx.blocked()) return; draft()[role] = $(`i2c-${role}`).value === '' ? null : Number($(`i2c-${role}`).value); ctx.update(); });

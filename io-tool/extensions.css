@@ -48,3 +48,14 @@
 .ext-table th{position:sticky;top:0;background:#151a1b;color:var(--muted);font-weight:500}
 .ext-table td:nth-child(n+3){color:var(--muted)}
 .ext-block progress{width:100%}
+
+.discovery-pins{display:grid;grid-template-columns:repeat(auto-fill,minmax(98px,1fr));gap:7px}
+.discovery-pins label{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:4px 7px;cursor:pointer;padding:9px;border-radius:6px;border:1px solid var(--line);background:var(--bg)}
+.discovery-pins input{width:14px;height:14px;margin:0;accent-color:var(--accent)}
+.discovery-pins label:has(:checked){border-color:#b5f38666;color:var(--accent);background:#b5f38609}
+.discovery-pins label.reserved{color:#f5c46d;border-color:#805f34}
+.discovery-pins label:has(:disabled){opacity:.6;cursor:default}
+.discovery-pins small{grid-column:1/-1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.i2c-discovery .ext-table td div div{padding:4px 0}
+.i2c-discovery .ext-table strong{color:var(--accent)}
+.i2c-discovery .ext-table td:nth-child(-n+2){width:15%}

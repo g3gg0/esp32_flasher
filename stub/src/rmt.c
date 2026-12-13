@@ -4,10 +4,10 @@
 #include "sdkconfig.h"
 #endif
 #include "rmt.h"
-#include "rmt_port.h"
 #include "platform.h"
 #include "sdmmc.h"
 #if STUB_HAS_RMT || defined(RPC_RMT_TEST)
+#include "rmt_port.h"
 static uint8_t data[4096];
 static uint32_t dictionary[2],encoding,symbols,bytes,used,hz;
 static unsigned active,channel,prepared;

@@ -1,10 +1,49 @@
 #!/usr/bin/env python3
 """Single target registry: per-chip target.json -> build settings/browser bounds."""
 import argparse
+import base64
+import hashlib
 import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+# Conservative windows inside the ROM download-mode SRAM ranges used by
+# Espressif's flasher_stub/ld/stub_32*.ld. ESP32 uses dedicated internal IRAM
+# below the inverted D/IRAM bank. P4 avoids both low and high ROM reservations.
+# (code window, data window, IRAM minus DRAM for shared banks, None if separate)
+WINDOWS = {
+    'esp32':    ((0x40080000, 0x400A0000), (0x3FFCC000, 0x3FFE0000), None),
+    'esp32c2':  ((0x40380000, 0x4039C000), (0x3FCA4000, 0x3FCBC000), 0x6E0000),
+    'esp32c3':  ((0x40380000, 0x4039C000), (0x3FC84000, 0x3FC9C000), 0x700000),
+    'esp32c5':  ((0x40800000, 0x40808000), (0x40840000, 0x40858000), 0),
+    'esp32c6':  ((0x40800000, 0x40808000), (0x40840000, 0x40858000), 0),
+    'esp32c61': ((0x40800000, 0x4081C000), (0x40804000, 0x4081C000), 0),
+    'esp32h2':  ((0x40800000, 0x40808000), (0x40830000, 0x40848000), 0),
+    'esp32p4':  ((0x4FF50000, 0x4FF60000), (0x4FF60000, 0x4FF80000), 0),
+    'esp32s2':  ((0x40028000, 0x40040000), (0x3FFD0000, 0x3FFF8000), 0x70000),
+    'esp32s3':  ((0x40378000, 0x40390000), (0x3FCA0000, 0x3FCC8000), 0x6F0000),
+}
+
+
+def validate_layout(name, cfg):
+    code, ram, offset = WINDOWS[name]
+    text, data = int(cfg['text'], 0), int(cfg['data'], 0)
+    size, budget, stack = cfg['textBudget'], cfg['dataBudget'], cfg['stack']
+    if any(type(n) is not int or n <= 0 for n in (size, budget, stack)):
+        raise ValueError(f'Invalid RAM size: {name}')
+    if text % 16 or data % 64 or size % 4 or budget % 64 or stack % 16:
+        raise ValueError(f'Unaligned RAM: {name}')
+    if budget < stack + 1024:
+        raise ValueError(f'Insufficient RAM: {name}')
+    physical = text - (offset or 0)
+    if physical < data + budget and data < physical + size:
+        raise ValueError(f'Overlapping code/data reservations: {name}')
+    if not (code[0] <= text and text + size <= code[1] and ram[0] <= data and data + budget <= ram[1]):
+        raise ValueError(f'Outside download-mode RAM windows: {name}')
+    if int(cfg.get('dmaUncachedOffset', '0'), 0) != (0x40000000 if name == 'esp32p4' else 0):
+        raise ValueError(f'Invalid DMA alias: {name}')
 
 
 def load_targets():
@@ -13,17 +52,7 @@ def load_targets():
         config = json.loads(path.read_text())
         if config['cpu'] not in ('riscv32', 'xtensa'):
             raise ValueError(f'Unknown CPU: {path}')
-        if int(config['text'], 0) % 16 or int(config['data'], 0) % 64:
-            raise ValueError(f'Unaligned RAM: {path}')
-        if config['dataBudget'] < config['stack'] + 1024:
-            raise ValueError(f'Insufficient RAM: {path}')
-        text,data=int(config['text'],0),int(config['data'],0)
-        text_starts = [text]
-        if 'iramDramOffset' in config:
-            text_starts.append(text - int(config['iramDramOffset'], 0))
-        for start in text_starts:
-            if start < data+config['dataBudget'] and data < start+config['textBudget']:
-                raise ValueError(f'Overlapping code/data reservations: {path}')
+        validate_layout(path.parent.name, config)
         targets[path.parent.name] = config
     return targets
 
@@ -37,6 +66,34 @@ def browser_targets():
     } for name, cfg in load_targets().items()}
 
 
+def check_manifests():
+    spec = json.loads((ROOT / 'protocol.json').read_text())
+    targets = browser_targets()
+    if targets.keys() != WINDOWS.keys():
+        raise ValueError('Missing or unknown stub target')
+    for name, cfg in targets.items():
+        doc = json.loads((ROOT / name / 'stub.json').read_text())
+        ram = doc['ram']
+        if (doc['chip'] != name or doc['buildVersion'] != spec['buildVersion'] or
+                doc['protocolMajor'] != spec['version']['major'] or
+                any(ram[k] != cfg[k] for k in ('textStart', 'textBudget', 'dataStart', 'dataBudget', 'stackBytes'))):
+            raise ValueError(f'{name}: stale stub manifest, rebuild target')
+        used = ram['dataUsed']
+        text, data = doc['segments']
+        if (used % 16 or used > cfg['dataBudget'] or doc['entry'] % 4 or
+                not cfg['textStart'] <= doc['entry'] < cfg['textStart'] + text['length']):
+            raise ValueError(f'{name}: invalid runtime footprint or entry')
+        for seg, start, limit in ((text, cfg['textStart'], cfg['textBudget']),
+                                  (data, cfg['dataStart'], used - cfg['stackBytes'])):
+            payload = base64.b64decode(seg['data'], validate=True)
+            if (seg['address'] != start or not 0 < len(payload) <= limit or
+                    len(payload) % 4 or len(payload) != seg['length'] or
+                    hashlib.sha256(payload).hexdigest() != seg['sha256']):
+                raise ValueError(f'{name}: invalid RAM segment')
+        print(f"{name}: free text {cfg['textBudget'] - text['length']} B, "
+              f"free data {cfg['dataBudget'] - used} B (stack reserved)")
+
+
 def generate(check=False):
     target = ROOT / 'targets.js'
     content = ('// Generated by scripts/targets.py from esp32*/target.json.\n'
@@ -44,6 +101,7 @@ def generate(check=False):
                '    if (typeof module === "object" && module.exports) module.exports = targets;\n'
                '    else (root.ESPIO ||= {}).acceleratedTargets = targets;\n})(globalThis);\n')
     if check:
+        check_manifests()
         if not target.exists() or target.read_text() != content:
             raise SystemExit('Stale generated targets.js; run python3 scripts/targets.py')
     elif not target.exists() or target.read_text() != content:

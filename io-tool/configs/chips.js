@@ -19,7 +19,9 @@
                     "digitalRoute": [
                         {
                             "address": 1072989336,
-                            "mask": 524288
+                            "mask": 524288,
+                            "pullUp": 134217728,
+                            "pullDown": 268435456
                         }
                     ]
                 },
@@ -42,7 +44,9 @@
                     "digitalRoute": [
                         {
                             "address": 1072989340,
-                            "mask": 524288
+                            "mask": 524288,
+                            "pullUp": 134217728,
+                            "pullDown": 268435456
                         }
                     ]
                 },
@@ -65,7 +69,9 @@
                     "digitalRoute": [
                         {
                             "address": 1072989332,
-                            "mask": 524288
+                            "mask": 524288,
+                            "pullUp": 134217728,
+                            "pullDown": 268435456
                         }
                     ]
                 },
@@ -142,7 +148,9 @@
                     "digitalRoute": [
                         {
                             "address": 1072989352,
-                            "mask": 524288
+                            "mask": 524288,
+                            "pullUp": 134217728,
+                            "pullDown": 268435456
                         }
                     ]
                 },
@@ -156,7 +164,9 @@
                     "digitalRoute": [
                         {
                             "address": 1072989348,
-                            "mask": 524288
+                            "mask": 524288,
+                            "pullUp": 134217728,
+                            "pullDown": 268435456
                         }
                     ]
                 },
@@ -170,7 +180,9 @@
                     "digitalRoute": [
                         {
                             "address": 1072989356,
-                            "mask": 524288
+                            "mask": 524288,
+                            "pullUp": 134217728,
+                            "pullDown": 268435456
                         }
                     ]
                 },
@@ -184,7 +196,9 @@
                     "digitalRoute": [
                         {
                             "address": 1072989344,
-                            "mask": 524288
+                            "mask": 524288,
+                            "pullUp": 134217728,
+                            "pullDown": 268435456
                         }
                     ]
                 },
@@ -193,18 +207,20 @@
                     "mux": 1072992332,
                     "output": true,
                     "pulls": true,
-                    "reserved": "Flash / PSRAM / package-dependent memory",
+                    "reserved": "",
                     "strap": false,
-                    "digitalRoute": []
+                    "digitalRoute": [],
+                    "psram": true
                 },
                 {
                     "id": 17,
                     "mux": 1072992336,
                     "output": true,
                     "pulls": true,
-                    "reserved": "Flash / PSRAM / package-dependent memory",
+                    "reserved": "",
                     "strap": false,
-                    "digitalRoute": []
+                    "digitalRoute": [],
+                    "psram": true
                 },
                 {
                     "id": 18,
@@ -270,7 +286,9 @@
                     "digitalRoute": [
                         {
                             "address": 1072989316,
-                            "mask": 131072
+                            "mask": 131072,
+                            "pullUp": 134217728,
+                            "pullDown": 268435456
                         }
                     ]
                 },
@@ -284,7 +302,9 @@
                     "digitalRoute": [
                         {
                             "address": 1072989320,
-                            "mask": 131072
+                            "mask": 131072,
+                            "pullUp": 134217728,
+                            "pullDown": 268435456
                         }
                     ]
                 },
@@ -298,7 +318,9 @@
                     "digitalRoute": [
                         {
                             "address": 1072989360,
-                            "mask": 524288
+                            "mask": 524288,
+                            "pullUp": 134217728,
+                            "pullDown": 268435456
                         }
                     ]
                 },
@@ -312,7 +334,9 @@
                     "digitalRoute": [
                         {
                             "address": 1072989324,
-                            "mask": 131072
+                            "mask": 131072,
+                            "pullUp": 4194304,
+                            "pullDown": 8388608
                         }
                     ]
                 },
@@ -326,7 +350,9 @@
                     "digitalRoute": [
                         {
                             "address": 1072989324,
-                            "mask": 262144
+                            "mask": 262144,
+                            "pullUp": 134217728,
+                            "pullDown": 268435456
                         }
                     ]
                 },
@@ -1058,9 +1084,10 @@
                     "mux": 1061195884,
                     "output": true,
                     "pulls": true,
-                    "reserved": "Flash / PSRAM / package-dependent memory",
+                    "reserved": "",
                     "strap": false,
-                    "digitalRoute": []
+                    "digitalRoute": [],
+                    "psram": true
                 },
                 {
                     "id": 27,
@@ -1937,9 +1964,10 @@
                     "mux": 1610649708,
                     "output": true,
                     "pulls": true,
-                    "reserved": "FLASH SPI",
+                    "reserved": "",
                     "strap": false,
-                    "digitalRoute": []
+                    "digitalRoute": [],
+                    "psram": true
                 },
                 {
                     "id": 27,
@@ -3785,9 +3813,10 @@
                     "mux": 1611202620,
                     "output": true,
                     "pulls": true,
-                    "reserved": "Flash / PSRAM / package-dependent memory",
+                    "reserved": "",
                     "strap": false,
-                    "digitalRoute": []
+                    "digitalRoute": [],
+                    "psram": true
                 },
                 {
                     "id": 16,
@@ -5730,9 +5759,10 @@
                     "mux": 1611202616,
                     "output": true,
                     "pulls": true,
-                    "reserved": "Flash / PSRAM / package-dependent memory",
+                    "reserved": "",
                     "strap": false,
-                    "digitalRoute": []
+                    "digitalRoute": [],
+                    "psram": true
                 },
                 {
                     "id": 15,
