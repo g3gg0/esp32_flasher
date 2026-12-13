@@ -2,6 +2,19 @@
     'use strict';
     // English source text -> German translation; {0}, {1}, ... preserve dynamic values.
     const messages = {
+    "Release the output to change the channel, resolution or idle level. Up to 1024 arbitrary symbols or 32768 from two types. For long sequences allow at least 1 µs per symbol.": "Für Änderungen an Kanal, Auflösung und Ruhepegel den Ausgang freigeben. Maximal 1024 beliebige Symbole oder 32768 aus zwei Typen. Bei langen Folgen mindestens 1 µs pro Symbol.",
+    "Check the resolution or end gap under Advanced.": "Auflösung oder Endpause unter „Erweitert“ prüfen.",
+    "Invalid JSON. Expected [[level, ns, level, ns], …].": "Ungültiges JSON. Erwartet wird [[Pegel, ns, Pegel, ns], …].",
+    "Sent data at the configured clock rate. No measurement at the pin.": "Sendedaten mit der konfigurierten Taktrate. Keine Messung am Pin.",
+    "RMT waveform of transmitted data": "RMT-Zeitdiagramm der Sendedaten",
+    "First visible symbol": "Erstes sichtbares Symbol",
+    "Click a symbol to edit it": "Symbol zum Bearbeiten anklicken",
+    "Remove symbol": "Symbol entfernen",
+    "Duplicate symbol": "Symbol duplizieren",
+    "Examples": "Beispiele",
+    "Advanced": "Erweitert",
+    "Last transmission": "Zuletzt gesendet",
+    "Draft": "Entwurf",
     "Only load trusted scripts. They have full access to the page and board.": "Nur vertrauenswürdige Skripte laden. Sie haben vollen Zugriff auf Seite und Board.",
     "Local preview · Load the RMT stub for hardware output.": "Lokale Vorschau · Für die Ausgabe den RMT-Stub laden.",
     "Selecting a GPIO activates RMT at 20 MHz. Shift-click selects a range of LEDs.": "GPIO wählen aktiviert RMT mit 20 MHz. Umschalt + Klick wählt einen LED-Bereich.",

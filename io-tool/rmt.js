@@ -17,6 +17,20 @@
         if(data.length>4096)throw new Error('RMT: Sequenz benötigt mehr als 4096 Byte Upload-RAM (RAW: 1024 Symbole; zwei Symboltypen: 32768).');
         return{data,encoding,dictionary:dictionary.slice(0,2),symbols:sequence.length,totalTicks};
     }
+    function parseRMTPulses(text, hz) {
+        let pulses;
+        try { pulses = JSON.parse(text); }
+        catch { throw new Error('Ungültiges JSON. Erwartet wird [[Pegel, ns, Pegel, ns], …].'); }
+        if (!Array.isArray(pulses) || !pulses.length || pulses.length > 32768) throw new Error('RMT: 1–32768 Symbole erforderlich.');
+        const sequence = Uint32Array.from(pulses, (pulse, index) => {
+            if (!Array.isArray(pulse) || pulse.length !== 4 || !pulse.every(Number.isFinite))
+                throw new Error(`Symbol ${index + 1}: [Pegel, ns, Pegel, ns] erwartet.`);
+            const [a, t, b, u] = pulse;
+            try { return symbol(a, Math.round(t * hz / 1e9), b, Math.round(u * hz / 1e9)); }
+            catch (error) { throw new Error(`Symbol ${index + 1}: ${error.message}`); }
+        });
+        return { pulses, sequence, hz, totalTicks: packRMT(sequence).totalTicks };
+    }
     function ws2812Sequence(rgb,hz){
         if(!(rgb instanceof Uint8Array)||!rgb.length||rgb.length%3)throw new Error('WS2812: RGB-Bytes je LED erforderlich.');
         const period=Math.round(hz*1.25e-6),zero=Math.round(hz*.35e-6),one=Math.round(hz*.7e-6);
@@ -58,7 +72,9 @@
         constructor(controller){super(controller,'RMT');}
         send(sequence,{signal,repeat=1,idleUs=80}={}){
             return this.transaction(async()=>{
-                const p=packRMT(sequence);
+                // Keep the preview identical to the upload even if the caller reuses its buffer.
+                const words = this.onSent && sequence instanceof Uint32Array ? sequence.slice() : sequence;
+                const p=packRMT(words);
                 if(!Number.isInteger(repeat)||repeat<1||repeat>1000||!Number.isInteger(idleUs)||idleUs<0||idleUs>1000000)throw new Error('RMT: ungültige Wiederholung oder Endpause.');
                 const duration=Math.ceil(p.totalTicks*repeat*1e6/this.actualHz)+idleUs;
                 if(duration>29800000)throw new Error('RMT: maximal 29,8 Sekunden je Übertragung.');
@@ -68,11 +84,16 @@
                     await this.call(protocol.rmtOperations.BEGIN,[p.encoding,p.symbols,p.data.length,...p.dictionary]);
                     for(let offset=0;offset<p.data.length;offset+=768){check();await this.call(protocol.rmtOperations.APPEND,[offset],p.data.subarray(offset,offset+768));}
                     check();const r=await this.transport.peripheral('RMT',protocol.rmtOperations.SEND,this.config.port,[repeat,idleUs],new Uint8Array(),Math.max(100000,Math.ceil(duration+200000)));
-                    this.expectData(r,0);if(r.values[0]!==p.symbols*repeat){this.transport.close();throw new Error('RMT: unvollständige Übertragung. Neu verbinden.');}return r;
+                    this.expectData(r,0);if(r.values[0]!==p.symbols*repeat){this.transport.close();throw new Error('RMT: unvollständige Übertragung. Neu verbinden.');}
+                    if (this.onSent) {
+                        try { this.onSent({ sequence: words, hz: this.actualHz, totalTicks: p.totalTicks, repeat, idleUs, pin: this.config.pin }); }
+                        catch (error) { console.error('RMT preview', error); }
+                    }
+                    return r;
                 }catch(e){if(!this.transport.closed)try{await this.call(protocol.rmtOperations.ABORT);}catch{}throw e;}
             },signal);
         }
     }
-    const api={RMTHost,rmtSymbol:symbol,packRMT,ws2812Sequence,rainbowPattern,animateRMTRainbow};
+    const api={RMTHost,parseRMTPulses,rmtSymbol:symbol,packRMT,ws2812Sequence,rainbowPattern,animateRMTRainbow};
     if(node)module.exports=api;else Object.assign(root.ESPIO ||= {},api);
 })(globalThis);

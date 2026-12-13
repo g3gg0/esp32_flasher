@@ -17,3 +17,39 @@
 .connection-menu label:hover{background:#ffffff09}.connection-menu input{accent-color:#85c9a9;margin:0;width:15px;height:15px}.connection-menu .menu-separator{height:1px;background:#ffffff1a;margin:5px}
 @media(max-width:800px){.bus-config{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}}
 @media(max-width:420px){.bus-config{grid-template-columns:minmax(0,1fr)}}
+
+#rmt-panel{border-color:var(--line);background:var(--panel)}
+#rmt-panel [hidden],#rmt-panel p:empty{display:none}
+#rmt-panel .rmt-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#rmt-panel h3{margin:0 10px 0 0;font-size:16px}
+#rmt-panel .rmt-row label{display:flex;align-items:center;gap:7px;max-width:100%}
+#rmt-panel .rmt-row :is(input,select){min-width:0;max-width:100%;font-size:12px}
+#rmt-panel input[type=number]{width:90px}
+#rmt-pin{width:215px}
+#rmt-state,#rmt-metrics,#rmt-send{margin-left:auto}
+#rmt-state.ready{color:var(--green)}
+#rmt-panel details{margin-top:14px}
+#rmt-panel summary{cursor:pointer;color:var(--muted);font-size:12px}
+#rmt-settings{font:11px Consolas,monospace;margin-left:10px}
+.rmt-toolbar{margin:16px 0 10px;border-top:1px solid var(--line);padding-top:16px}
+#rmt-panel .rmt-toolbar button,#rmt-panel .rmt-presets button{font-size:12px;padding:7px 12px}
+#rmt-panel button[aria-pressed=true]{color:var(--accent);border-color:#b5f38670;background:#b5f3860d}
+#rmt-metrics,#rmt-scroll{font:12px Consolas,monospace;color:var(--text)}
+#rmt-plot{background:#0b1116;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+#rmt-wave{width:100%;height:118px;display:block;background:linear-gradient(180deg,#b5f38605,transparent)}
+#rmt-scroll{padding:0 16px 10px}
+#rmt-offset{accent-color:var(--accent);flex:1}
+.rmt-presets{margin:14px 0;color:var(--muted);font-size:12px}
+#rmt-panel #rmt-index{width:76px}
+#rmt-panel .rmt-row input[type=number]{font-family:Consolas,monospace}
+#rmt-add,#rmt-remove{padding:8px 12px}
+#rmt-panel .sd-note{margin:12px 0 0}
+@media(max-width:720px){
+ #rmt-panel{margin-inline:10px;padding:12px}
+ #rmt-state,#rmt-metrics,#rmt-send{margin-left:0}
+ #rmt-panel .rmt-row{gap:8px}
+ #rmt-panel #rmt-fields label{flex:1 1 100%}
+ #rmt-panel #rmt-fields label input{flex:1}
+ #rmt-panel #rmt-send{flex:1}
+ #rmt-panel #rmt-settings{display:inline-block}
+}

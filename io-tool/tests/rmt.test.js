@@ -102,3 +102,29 @@ test('rainbow cancellation wakes its timer and real transport errors stop the lo
     const result=await animateRMTRainbow({actualHz:20000000,async send(){uploading.abort();throw new DOMException('cancelled','AbortError');}},{count:8,signal:uploading.signal});
     assert.equal(result.frames,0);
 });
+
+test('RMT editor rounds to ticks at the selected clock and validates the whole sequence', () => {
+    const { parseRMTPulses } = require('../rmt.js');
+    const data = parseRMTPulses('[[1,350,0,900],[0,710,1,550]]', 20000000);
+    assert.deepEqual([...data.sequence], [rmtSymbol(1,7,0,18), rmtSymbol(0,14,1,11)]);
+    assert.equal(data.totalTicks, 50);
+    assert.equal(data.pulses[1][1], 710);
+    for (const bad of ['[', '[]', '[[2,50,0,50]]', '[[0,0,1,50]]', '[[0,50,1]]', '[[0,"1",0,10]]']) {
+        assert.throws(() => parseRMTPulses(bad, 20000000));
+    }
+});
+
+test('RMT preview retains only confirmed sends and is isolated from reused buffers', async () => {
+    const { host } = hostFixture();
+    const sequence = Uint32Array.of(rmtSymbol(1,7,0,18));
+    host.config.pin = 0;
+    let last;
+    host.onSent = data => { last = data; };
+    await host.send(sequence, { repeat: 3, idleUs: 5 });
+    sequence[0] = 0;
+    assert.deepEqual(last, { sequence: Uint32Array.of(rmtSymbol(1,7,0,18)), totalTicks: 25, hz: 20000000, repeat: 3, idleUs: 5, pin: 0 });
+    const broken = hostFixture({ partial: true }).host;
+    broken.onSent = () => { last = null; };
+    await assert.rejects(broken.send(Uint32Array.of(1 | 1 << 16, 1 | 1 << 16)));
+    assert.ok(last);
+});
